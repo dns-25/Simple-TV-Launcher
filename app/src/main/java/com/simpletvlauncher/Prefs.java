@@ -82,6 +82,8 @@ public class Prefs {
         return old == 2 ? 1 : old == 3 ? 2 : 0;
     }
     public void setBgMode(int v) { sp.edit().putInt("bgMode2", v).apply(); }
+    public boolean animateGradient() { return sp.getBoolean("animateGradient", false); }
+    public void setAnimateGradient(boolean v) { sp.edit().putBoolean("animateGradient", v).apply(); }
     /** Кнопка «Домой» ведёт в этот лаунчер (через службу спецвозможностей; по умолчанию да). */
     public boolean homeKey() { return sp.getBoolean("homeKey", true); }
     public void setHomeKey(boolean v) { sp.edit().putBoolean("homeKey", v).apply(); }
