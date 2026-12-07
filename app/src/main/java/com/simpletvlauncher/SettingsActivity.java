@@ -853,12 +853,13 @@ public class SettingsActivity extends Activity {
         if ("ru".equals(l)) return "Русский";
         if ("en".equals(l)) return "English";
         if ("uk".equals(l)) return "Українська";
-        return L.t("Авто") + " (" + (L.en() ? "English" : L.uk() ? "Українська" : "Русский") + ")";
+        if ("vi".equals(l)) return "Tiếng Việt";
+        return L.t("Авто") + " (" + (L.en() ? "English" : L.uk() ? "Українська" : L.vi() ? "Tiếng Việt" : "Русский") + ")";
     }
 
     private void askLang() {
-        String[] names = {L.t("Авто (по системе)"), "Русский", "English", "Українська"};
-        final String[] codes = {"auto", "ru", "en", "uk"};
+        String[] names = {L.t("Авто (по системе)"), "Русский", "English", "Українська", "Tiếng Việt"};
+        final String[] codes = {"auto", "ru", "en", "uk", "vi"};
         int cur = Math.max(0, java.util.Arrays.asList(codes).indexOf(prefs.lang()));
         GlassDialog.menu(this, L.t("Язык приложения"), names, cur, i -> {
             prefs.setLang(codes[i]);

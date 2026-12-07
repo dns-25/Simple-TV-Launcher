@@ -444,7 +444,7 @@ public class Prefs {
     public int bgBlur() { return sp.getInt("bgBlur", 0); }
     public void setBgBlur(int v) { sp.edit().putInt("bgBlur", v).apply(); }
 
-    // ---- язык: "auto" (по системе), "ru", "en" ----
+    // ---- язык: "auto" (по системе), "ru", "en", "uk", "vi" ----
     public String lang() { return sp.getString("lang", "auto"); }
     public void setLang(String v) { sp.edit().putString("lang", v).apply(); }
 

@@ -174,7 +174,7 @@ final class Wallhaven {
     }
 
     /**
-     * Скачивает обои в «Pictures/SimpleTVLauncher» и возвращает ссылку на файл. Уже скачанные повторно не качаются.
+     * Скачивает обои в «Download/SimpleTVLauncher» и возвращает ссылку на файл. Уже скачанные повторно не качаются.
      * Сайт отдаёт только оригинал, поэтому он скачивается во временный файл, а в папку попадает копия не крупнее Full HD.
      * Недокачанный файл в папку не попадает, временные удаляются в любом случае. Вызывать в фоне.
      */
@@ -326,7 +326,19 @@ final class Wallhaven {
     }
 
     private static File legacyDir() {
+        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DIR);
+    }
+
+    private static File previousDir() {
         return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), DIR);
+    }
+
+    private static String relativePath() {
+        return Environment.DIRECTORY_DOWNLOADS + "/" + DIR;
+    }
+
+    private static String previousRelativePath() {
+        return Environment.DIRECTORY_PICTURES + "/" + DIR;
     }
 
     private static Uri store(Context c, File src, String name, String mime) throws Exception {
@@ -347,7 +359,7 @@ final class Wallhaven {
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-        v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + DIR);
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath());
         v.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri u = cr.insert(Bg.imagesUri(), v);
         if (u == null) throw new Exception("insert");
@@ -379,9 +391,12 @@ final class Wallhaven {
     static List<Saved> saved(Context c) {
         List<Saved> res = new ArrayList<>();
         if (Build.VERSION.SDK_INT < 29) {
-            File[] files = legacyDir().listFiles();
-            if (files == null) return res;
-            java.util.Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            List<File> files = new ArrayList<>();
+            File[] current = legacyDir().listFiles();
+            File[] previous = previousDir().listFiles();
+            if (current != null) java.util.Collections.addAll(files, current);
+            if (previous != null) java.util.Collections.addAll(files, previous);
+            java.util.Collections.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
             for (File f : files) {
                 String n = f.getName().toLowerCase(java.util.Locale.ROOT);
                 if (!f.isFile() || !(n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png"))) continue;
@@ -394,7 +409,8 @@ final class Wallhaven {
         }
         try (Cursor q = c.getContentResolver().query(Bg.imagesUri(),
                 new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME},
-                MediaStore.MediaColumns.RELATIVE_PATH + "=?", new String[]{Environment.DIRECTORY_PICTURES + "/" + DIR + "/"},
+                MediaStore.MediaColumns.RELATIVE_PATH + "=? OR " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                new String[]{relativePath() + "/", previousRelativePath() + "/"},
                 MediaStore.MediaColumns.DATE_ADDED + " DESC")) {
             while (q != null && q.moveToNext()) {
                 Saved s = new Saved();
