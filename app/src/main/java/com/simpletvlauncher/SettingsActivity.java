@@ -179,6 +179,7 @@ public class SettingsActivity extends ScreenActivity {
         divider();
         row(L.t("Размер часов и даты"), () -> L.t(Prefs.CLOCK_NAMES[prefs.clockSize()]), () -> askOpt(L.t("Размер часов и даты"), Prefs.CLOCK_NAMES, prefs.clockSize(), prefs::setClockSize));
         toggle(L.t("Показывать дату и день недели"), prefs::showDate, prefs::setShowDate);
+        toggle(L.t("Показывать лунный календарь"), prefs::showLunar, prefs::setShowLunar);
         toggle(L.t("Отображать название выбранного приложения"), prefs::showTitle, prefs::setShowTitle);
         row(L.t("Размер названия приложения"), () -> L.t(Prefs.TITLE_NAMES[prefs.titleSize()]), () -> askOpt(L.t("Размер названия приложения"), Prefs.TITLE_NAMES, prefs.titleSize(), prefs::setTitleSize));
         toggle(L.t("Отображать подписи категорий"), prefs::showHdrs, prefs::setShowHdrs);
@@ -422,7 +423,7 @@ public class SettingsActivity extends ScreenActivity {
     }
 
     private void buildBackup() {
-        row(L.t("Создать резервную копию"), () -> L.t("в «Загрузки»"), this::doBackup);
+        row(L.t("Создать резервную копию"), () -> L.t("в «Загрузки»"), this::askBackupLocation);
         row(L.t("Восстановить из копии"), () -> "", this::askRestore);
         row(L.t("Сбросить настройки лаунчера до заводских"), () -> "", this::askFactoryReset);
     }
@@ -626,6 +627,79 @@ public class SettingsActivity extends ScreenActivity {
         }
         try { toast(L.t("Сохранено: ") + Backup.save(this)); }
         catch (Exception e) { toast(L.t("Не удалось сохранить: ") + e.getMessage()); }
+    }
+
+    private void askBackupLocation() {
+        String[] options = {L.t("Сохранить в «Загрузки»"), L.t("Выбрать папку для сохранения…")};
+        GlassDialog.menu(this, L.t("Создать резервную копию"), options, index -> {
+            if (index == 0) doBackup();
+            else askBackupSaveMethod();
+        }).show();
+    }
+
+    private void askBackupSaveMethod() {
+        String[] options = {L.t("Системный выбор файла…"), L.t("Открыть с помощью…")};
+        GlassDialog.menu(this, L.t("Выберите способ сохранения"), options, index -> {
+            if (index == 0) doBackupWithSystemPicker();
+            else doBackupWithApp();
+        }).show();
+    }
+
+    private static final int REQ_BACKUP_DESTINATION = 74;
+    private String pendingBackupName;
+
+    private void doBackupWithSystemPicker() {
+        String mimeType = "application/zip";
+        String name = Backup.suggestedName();
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mimeType).putExtra(Intent.EXTRA_TITLE, name);
+        launchBackupDestination(intent, name);
+    }
+
+    private void doBackupWithApp() {
+        final String mimeType = "application/zip";
+        final List<FilePickerApps.App> apps = FilePickerApps.findForCreate(this, mimeType);
+        if (apps.isEmpty()) {
+            toast(L.t("Системный проводник недоступен"));
+            return;
+        }
+        String[] labels = new String[apps.size()];
+        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
+        GlassDialog.menu(this, L.t("Открыть с помощью"), labels, index -> {
+            String name = Backup.suggestedName();
+            launchBackupDestination(FilePickerApps.createIntent(apps.get(index), mimeType, name), name);
+        }).show();
+    }
+
+    private void launchBackupDestination(Intent intent, String name) {
+        pendingBackupName = name;
+        try {
+            startActivityForResult(intent, REQ_BACKUP_DESTINATION);
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            pendingBackupName = null;
+            toast(L.t("Системный проводник недоступен"));
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_BACKUP_DESTINATION) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            pendingBackupName = null;
+            return;
+        }
+        final String name = pendingBackupName == null ? Backup.suggestedName() : pendingBackupName;
+        pendingBackupName = null;
+        final android.net.Uri uri = data.getData();
+        Weather.IO.execute(() -> {
+            String error = null;
+            try { Backup.saveTo(this, uri); } catch (Exception e) { error = String.valueOf(e.getMessage()); }
+            final String result = error;
+            runOnUiThread(() -> {
+                if (result != null) toast(L.t("Не удалось сохранить: ") + result);
+                else toast(L.t("Сохранено: ") + name);
+            });
+        });
     }
 
     private void askRestore() { startActivity(new Intent(this, BackupPickerActivity.class)); }
@@ -982,12 +1056,13 @@ public class SettingsActivity extends ScreenActivity {
         if ("ru".equals(l)) return "Русский";
         if ("en".equals(l)) return "English";
         if ("uk".equals(l)) return "Українська";
-        return L.t("Авто") + " (" + (L.en() ? "English" : L.uk() ? "Українська" : "Русский") + ")";
+        if ("vi".equals(l)) return "Tiếng Việt";
+        return L.t("Авто") + " (" + (L.en() ? "English" : L.uk() ? "Українська" : L.vi() ? "Tiếng Việt" : "Русский") + ")";
     }
 
     private void askLang() {
-        String[] names = {L.t("Авто (по системе)"), "Русский", "English", "Українська"};
-        final String[] codes = {"auto", "ru", "en", "uk"};
+        String[] names = {L.t("Авто (по системе)"), "Русский", "English", "Українська", "Tiếng Việt"};
+        final String[] codes = {"auto", "ru", "en", "uk", "vi"};
         int cur = Math.max(0, java.util.Arrays.asList(codes).indexOf(prefs.lang()));
         GlassDialog.menu(this, L.t("Язык приложения"), names, cur, i -> {
             prefs.setLang(codes[i]);
@@ -1112,6 +1187,16 @@ public class SettingsActivity extends ScreenActivity {
     }
 
     private void askCity() {
+        GlassDialog.menu(this, L.t("Город"), new String[]{
+                L.t("Найти город вручную"),
+                L.t("Определить автоматически по публичному IP (примерно)")
+        }, i -> {
+            if (i == 0) askCityManually();
+            else locateCityByPublicIp();
+        }).show();
+    }
+
+    private void askCityManually() {
         GlassDialog.input(this, L.t("Найти город"), L.t("Например: Казань"), prefs.city(), q -> {
             final String query = q.trim();
             if (query.isEmpty()) return;
@@ -1138,6 +1223,20 @@ public class SettingsActivity extends ScreenActivity {
                 @Override public void fail(String m) { toast(m); }
             });
         }).show();
+    }
+
+    private void locateCityByPublicIp() {
+        toast(L.t("Определяю регион по публичному IP…"));
+        Weather.locateByPublicIp(new Weather.Callback<Weather.Place>() {
+            @Override public void ok(Weather.Place place) {
+                prefs.setLocation(place.title(), place.lat, place.lon);
+                prefs.clearWeather();
+                refresh();
+                toast(L.t("Регион по IP: ") + place.title());
+                refreshWeather();
+            }
+            @Override public void fail(String message) { toast(message); }
+        });
     }
 
     private void refreshWeather() {

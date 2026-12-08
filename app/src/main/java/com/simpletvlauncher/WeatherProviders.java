@@ -15,7 +15,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * Провайдеры погоды: MET Norway, 7Timer! и DWD (Brightsky).
+ * Провайдеры погоды: MET Norway, 7Timer!, DWD (Brightsky) и Open-Meteo.
  * Каждый приводит ответ к тому же JSON-виду, что и Gismeteo v3, поэтому весь остальной код (кэш, разбор, экраны) общий.
  * Результат: {cur, h3 (каждые 3 часа), h24 (по дням)}.
  */
@@ -27,20 +27,28 @@ final class WeatherProviders {
 
     // ------------------------------------------------------------------ вспомогательное
     static String http(String url, String[][] headers) throws Exception {
+        return http(url, headers, 8000, 20000);
+    }
+
+    static String http(String url, String[][] headers, int connectTimeout, int readTimeout) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(8000);
-        c.setReadTimeout(20000);
-        c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("User-Agent", AGENT);
-        if (headers != null) for (String[] h : headers) c.setRequestProperty(h[0], h[1]);
-        int code = c.getResponseCode();
-        if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
-        BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = br.readLine()) != null) sb.append(line);
-        br.close();
-        return sb.toString();
+        try {
+            c.setConnectTimeout(connectTimeout);
+            c.setReadTimeout(readTimeout);
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("User-Agent", AGENT);
+            if (headers != null) for (String[] h : headers) c.setRequestProperty(h[0], h[1]);
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                return sb.toString();
+            }
+        } finally {
+            c.disconnect();
+        }
     }
 
     private static void put(JSONObject o, Object v, String... path) throws Exception {
@@ -483,5 +491,101 @@ final class WeatherProviders {
                     a[14] > 0 ? a[14] : null, avg(a[12], (int) a[13], 1)));
         }
         return new String[]{wrapOne(cur), wrapList(h3), wrapList(h24)};
+    }
+
+    // ------------------------------------------------------------------ Open-Meteo (free non-commercial API, no key)
+    static String[] openMeteo(double lat, double lon) throws Exception {
+        String url = "https://api.open-meteo.com/v1/forecast?latitude=" + String.format(Locale.US, "%.4f", lat)
+                + "&longitude=" + String.format(Locale.US, "%.4f", lon)
+                + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m"
+                + "&hourly=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m"
+                + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,wind_direction_10m_dominant"
+                + "&forecast_days=8&timezone=auto&wind_speed_unit=ms";
+        JSONObject root = new JSONObject(http(url, null));
+        TimeZone zone = TimeZone.getTimeZone(root.optString("timezone", "UTC"));
+        SimpleDateFormat dateTime = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US);
+        dateTime.setTimeZone(zone);
+        SimpleDateFormat hourFormat = new SimpleDateFormat("H", Locale.US);
+        hourFormat.setTimeZone(zone);
+
+        JSONObject c = root.getJSONObject("current");
+        long curMs = dateTime.parse(c.getString("time")).getTime();
+        int curOff = zone.getOffset(curMs) / 60000;
+        String[] curLook = openMeteoLook(c.optInt("weather_code", 3), c.optInt("is_day", 1) != 0);
+        JSONObject cur = pt(curMs / 1000, curOff, curLook[0], curLook[1],
+                objectNumber(c, "temperature_2m"), null, null, objectNumber(c, "apparent_temperature"),
+                objectNumber(c, "wind_speed_10m"), objectNumber(c, "wind_direction_10m"),
+                objectNumber(c, "wind_gusts_10m"), objectNumber(c, "relative_humidity_2m"),
+                scaled(objectNumber(c, "pressure_msl"), HPA_TO_MM), objectNumber(c, "precipitation"),
+                objectNumber(c, "cloud_cover"));
+
+        JSONObject hourly = root.getJSONObject("hourly");
+        JSONArray times = hourly.getJSONArray("time");
+        List<JSONObject> h3 = new ArrayList<>();
+        int first = 0;
+        while (first < times.length() - 1 && dateTime.parse(times.getString(first)).getTime() < curMs) first++;
+        for (int i = first; i < times.length() && h3.size() < 16; i += 3) {
+            long ms = dateTime.parse(times.getString(i)).getTime();
+            Double temp = arrayNumber(hourly, "temperature_2m", i);
+            Double pressure = arrayNumber(hourly, "pressure_msl", i);
+            int hour = Integer.parseInt(hourFormat.format(new Date(ms)));
+            String[] look = openMeteoLook((int) Math.round(value(arrayNumber(hourly, "weather_code", i), 3)), hour >= 6 && hour < 18);
+            h3.add(pt(ms / 1000, zone.getOffset(ms) / 60000, look[0], look[1], temp, null, null,
+                    arrayNumber(hourly, "apparent_temperature", i), arrayNumber(hourly, "wind_speed_10m", i),
+                    arrayNumber(hourly, "wind_direction_10m", i), arrayNumber(hourly, "wind_gusts_10m", i),
+                    arrayNumber(hourly, "relative_humidity_2m", i), scaled(pressure, HPA_TO_MM),
+                    arrayNumber(hourly, "precipitation", i), arrayNumber(hourly, "cloud_cover", i)));
+        }
+
+        JSONObject daily = root.getJSONObject("daily");
+        JSONArray days = daily.getJSONArray("time");
+        List<JSONObject> h24 = new ArrayList<>();
+        for (int i = 0; i < days.length() && h24.size() < 10; i++) {
+            long ms = dateTime.parse(days.getString(i) + "T00:00").getTime();
+            String[] look = openMeteoLook((int) Math.round(value(arrayNumber(daily, "weather_code", i), 3)), true);
+            h24.add(pt(ms / 1000, zone.getOffset(ms) / 60000, look[0], look[1], null,
+                    arrayNumber(daily, "temperature_2m_max", i), arrayNumber(daily, "temperature_2m_min", i),
+                    null, arrayNumber(daily, "wind_speed_10m_max", i),
+                    arrayNumber(daily, "wind_direction_10m_dominant", i), null, null, null,
+                    arrayNumber(daily, "precipitation_sum", i), null));
+        }
+        return new String[]{wrapOne(cur), wrapList(h3), wrapList(h24)};
+    }
+
+    private static Double objectNumber(JSONObject o, String key) {
+        if (!o.has(key) || o.isNull(key)) return null;
+        double n = o.optDouble(key, Double.NaN);
+        return Double.isNaN(n) || Double.isInfinite(n) ? null : n;
+    }
+
+    private static Double arrayNumber(JSONObject o, String key, int index) {
+        JSONArray a = o.optJSONArray(key);
+        if (a == null || index >= a.length() || a.isNull(index)) return null;
+        double n = a.optDouble(index, Double.NaN);
+        return Double.isNaN(n) || Double.isInfinite(n) ? null : n;
+    }
+
+    private static double value(Double n, double fallback) { return n == null ? fallback : n; }
+
+    private static Double scaled(Double n, double factor) { return n == null ? null : n * factor; }
+
+    private static String[] openMeteoLook(int code, boolean day) {
+        String p = day ? "d" : "n";
+        switch (code) {
+            case 0: return new String[]{p, "Ясно"};
+            case 1: return new String[]{p + "_c1", "Малооблачно"};
+            case 2: return new String[]{p + "_c2", "Переменная облачность"};
+            case 3: return new String[]{p + "_c4", "Пасмурно"};
+            case 45: case 48: return new String[]{p + "_c3", "Туман"};
+            case 51: case 56: return new String[]{p + "_c3_r1", "Небольшой дождь"};
+            case 53: case 57: case 61: case 80: return new String[]{p + "_c3_r2", "Дождь"};
+            case 55: case 63: case 66: case 81: return new String[]{p + "_c4_r2", "Дождь"};
+            case 65: case 67: case 82: return new String[]{p + "_c4_r3", "Сильный дождь"};
+            case 71: case 77: case 85: return new String[]{p + "_c3_s1", "Небольшой снег"};
+            case 73: return new String[]{p + "_c4_s2", "Снег"};
+            case 75: case 86: return new String[]{p + "_c4_s3", "Сильный снег"};
+            case 95: case 96: case 99: return new String[]{p + "_c4_r2_st", "Гроза"};
+            default: return new String[]{p + "_c4", "Облачно"};
+        }
     }
 }

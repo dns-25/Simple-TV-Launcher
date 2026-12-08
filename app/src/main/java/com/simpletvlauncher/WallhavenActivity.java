@@ -366,7 +366,7 @@ public class WallhavenActivity extends ScreenActivity {
                 busy = false;
                 sub.setText(credit());
                 if (!saved) toast(err != 0 ? errorText(err) : L.t("Не удалось скачать или сохранить файл"));
-                else if (!apply) toast(L.t("Сохранено в Pictures/SimpleTVLauncher"));
+                else if (!apply) toast(L.t("Сохранено в Download/SimpleTVLauncher"));
                 else applied(set);
             });
         });
