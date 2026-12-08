@@ -257,6 +257,23 @@ public class WeatherActivity extends ScreenActivity {
     private void paintDetail(Canvas c, GlassView v, Weather.Pt p, Weather.Data d) {
         float hh = v.getHeight(), w = v.getWidth();
         boolean isCur = p == d.cur;
+        Double feel = p.feel, hum = p.hum, press = p.press, prec = p.prec;
+        if (!isCur) {
+            String day = Weather.local(p, "yyyyMMdd");
+            double feelSum = 0, humSum = 0, pressSum = 0, precSum = 0;
+            int feelCount = 0, humCount = 0, pressCount = 0, precCount = 0;
+            for (Weather.Pt hour : d.h3) {
+                if (!day.equals(Weather.local(hour, "yyyyMMdd"))) continue;
+                if (hour.feel != null) { feelSum += hour.feel; feelCount++; }
+                if (hour.hum != null) { humSum += hour.hum; humCount++; }
+                if (hour.press != null) { pressSum += hour.press; pressCount++; }
+                if (hour.prec != null) { precSum += hour.prec; precCount++; }
+            }
+            if (feel == null && feelCount > 0) feel = feelSum / feelCount;
+            if (hum == null && humCount > 0) hum = humSum / humCount;
+            if (press == null && pressCount > 0) press = pressSum / pressCount;
+            if (prec == null && precCount > 0) prec = precSum;
+        }
         String head = isCur ? L.t("Сейчас") : cap(Weather.local(p, L.en() ? "EEEE, MMMM d" : "EEEE, d MMMM"));
         float edge = w - hh * 0.1f, y0 = hh * HEAD_Y, left = edge;
         if (isCur) {
@@ -271,12 +288,12 @@ public class WeatherActivity extends ScreenActivity {
         v.text(c, p.desc, hh * 0.1f, hh * 0.345f, hh * 0.085f, 0xB8FFFFFF, 1, Paint.Align.LEFT, w - hh * 0.2f);
 
         String[][] items = {
-                {L.t("Ощущается как"), Weather.temp(p.feel)},
+                {L.t("Ощущается как"), Weather.temp(feel)},
                 {L.t("Скорость ветра"), Weather.windSpeedText(p)},
                 {L.t(new Prefs(this).fontSize() >= 2 ? "Направление" : "Направление ветра"), Weather.windDirText(p)},
-                {L.t("Влажность"), p.hum == null ? "–" : Math.round(p.hum) + " %"},
-                {L.t("Давление"), Weather.pressText(p.press)},
-                {L.t("Осадки"), p.prec == null || p.prec < 0.05 ? L.t("нет") : Weather.precText(p.prec)},
+                {L.t("Влажность"), hum == null ? "–" : Math.round(hum) + " %"},
+                {L.t("Давление"), Weather.pressText(press)},
+                {L.t("Осадки"), prec == null || prec < 0.05 ? L.t("нет") : Weather.precText(prec)},
         };
         // правый блок сдвинут вправо, а значения левого — отодвинуты от него: длинное «Северо-Восточный» не упирается в подписи
         float col1X = hh * 0.1f + (w - hh * 0.2f) / 2f + hh * 0.2f;
