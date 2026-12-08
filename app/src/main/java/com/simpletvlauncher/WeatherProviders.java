@@ -27,20 +27,28 @@ final class WeatherProviders {
 
     // ------------------------------------------------------------------ вспомогательное
     static String http(String url, String[][] headers) throws Exception {
+        return http(url, headers, 8000, 20000);
+    }
+
+    static String http(String url, String[][] headers, int connectTimeout, int readTimeout) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(8000);
-        c.setReadTimeout(20000);
-        c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("User-Agent", AGENT);
-        if (headers != null) for (String[] h : headers) c.setRequestProperty(h[0], h[1]);
-        int code = c.getResponseCode();
-        if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
-        BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = br.readLine()) != null) sb.append(line);
-        br.close();
-        return sb.toString();
+        try {
+            c.setConnectTimeout(connectTimeout);
+            c.setReadTimeout(readTimeout);
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("User-Agent", AGENT);
+            if (headers != null) for (String[] h : headers) c.setRequestProperty(h[0], h[1]);
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                return sb.toString();
+            }
+        } finally {
+            c.disconnect();
+        }
     }
 
     private static void put(JSONObject o, Object v, String... path) throws Exception {
