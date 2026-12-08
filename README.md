@@ -31,7 +31,7 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 ### Customization
 - A configurable grid: banner or square-icon tiles, tile size from Auto to Huge, up to 15 square icons per row, grid position (top / center / bottom), fit-width or centered alignment, names and labels on the left / center / right, optionally no panel behind apps
 - Move tiles around, sort them back alphabetically, hide apps from the home screen or independently from "All apps", move apps to the top of the list and give them custom names; batch hiding and moving to the top are supported
-- Show or hide the date, the selected app name (with adjustable size), category labels, the weather widget and the top capsule buttons (search, input source, VPN, Bluetooth, network, "All apps", launcher and system settings)
+- Show or hide the date, optionally show the Vietnamese lunar date below it, the selected app name (with adjustable size), category labels, the weather widget and the top capsule buttons (search, input source, VPN, Bluetooth, network, "All apps", launcher and system settings)
 - The bottom panel buttons can be moved to the top capsule
 - Hold OK on a capsule icon to open Move/Hide (VPN and search also offer a provider picker). Choose Move, then use Left/Right and OK or Back to save. Bottom-panel buttons still move directly on hold. Launcher settings cannot be hidden. "Restore capsule icon order" resets the capsule layout in Home screen settings
 - Font size (3 steps), three glass effect levels, optional glow around the selected tile, optional high-contrast text

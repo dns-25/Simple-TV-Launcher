@@ -475,6 +475,8 @@ public class Prefs {
     public void setShowWeather(boolean v) { sp.edit().putBoolean("showWeather", v).apply(); }
     public boolean showDate() { return sp.getBoolean("date", true); }
     public void setShowDate(boolean v) { sp.edit().putBoolean("date", v).apply(); }
+    public boolean showLunar() { return sp.getBoolean("showLunar", false); }
+    public void setShowLunar(boolean v) { sp.edit().putBoolean("showLunar", v).apply(); }
 
     /** Цвета фона и их яркие пары — для плашек плиток без баннера. */
     public static final String[] SOLID_NAMES = {"Чёрный", "Пурпур", "Океан", "Изумруд", "Графит", "Закат", "Индиго", "Бордо", "Бирюза"};

@@ -179,6 +179,7 @@ public class SettingsActivity extends ScreenActivity {
         divider();
         row(L.t("Размер часов и даты"), () -> L.t(Prefs.CLOCK_NAMES[prefs.clockSize()]), () -> askOpt(L.t("Размер часов и даты"), Prefs.CLOCK_NAMES, prefs.clockSize(), prefs::setClockSize));
         toggle(L.t("Показывать дату и день недели"), prefs::showDate, prefs::setShowDate);
+        toggle(L.t("Показывать лунный календарь"), prefs::showLunar, prefs::setShowLunar);
         toggle(L.t("Отображать название выбранного приложения"), prefs::showTitle, prefs::setShowTitle);
         row(L.t("Размер названия приложения"), () -> L.t(Prefs.TITLE_NAMES[prefs.titleSize()]), () -> askOpt(L.t("Размер названия приложения"), Prefs.TITLE_NAMES, prefs.titleSize(), prefs::setTitleSize));
         toggle(L.t("Отображать подписи категорий"), prefs::showHdrs, prefs::setShowHdrs);

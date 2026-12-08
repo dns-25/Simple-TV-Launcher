@@ -32,6 +32,7 @@ Trình khởi chạy dành cho Android TV với phong cách tvOS, giao diện k�
 - Lưới ứng dụng tùy chỉnh: ô dạng banner hoặc biểu tượng vuông, kích thước từ Tự động đến Rất lớn, tối đa 15 biểu tượng vuông mỗi hàng; chọn vị trí lưới, căn theo chiều rộng hoặc căn giữa, căn tên ứng dụng trái/giữa/phải
 - Di chuyển ô, sắp xếp lại theo thứ tự chữ cái, ẩn ứng dụng khỏi màn hình chính hoặc mục Tất cả ứng dụng, đưa ứng dụng lên đầu danh sách và đặt tên riêng; có thể thao tác hàng loạt
 - Hiện hoặc ẩn ngày, tên ứng dụng đang chọn, nhãn danh mục, tiện ích thời tiết và các nút trên thanh công cụ
+- Tùy chọn hiển thị ngày âm lịch Việt Nam dưới ngày dương lịch; lịch âm ẩn theo khi tắt ngày và thứ
 - Chuyển nút ở thanh dưới lên thanh công cụ phía trên
 - Tùy chỉnh cỡ chữ, hiệu ứng kính, ánh sáng quanh ô đang chọn và độ tương phản của chữ
 - Điều hướng vòng trong hàng và cuộn dọc vòng trong cài đặt, danh sách ứng dụng và menu ngữ cảnh
