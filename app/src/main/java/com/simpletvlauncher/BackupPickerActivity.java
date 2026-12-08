@@ -8,7 +8,6 @@ import android.os.Bundle;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -18,7 +17,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** Выбор резервной копии из папки «Загрузки» встроенным окном (без системного файлового менеджера). */
-public class BackupPickerActivity extends Activity {
+public class BackupPickerActivity extends ScreenActivity {
     private static final int COLS = 3;
 
     private Prefs prefs;
@@ -30,30 +29,14 @@ public class BackupPickerActivity extends Activity {
         super.onCreate(b);
         prefs = new Prefs(this);
         s = UI.scale(this);
-        int W = getResources().getDisplayMetrics().widthPixels, H = getResources().getDisplayMetrics().heightPixels;
         FrameLayout root = new FrameLayout(this);
-        root.addView(new BgView(this, prefs.settingsAccent()), new FrameLayout.LayoutParams(-1, -1));
+        root.addView(new BgView(this, prefs.bgColor()), new FrameLayout.LayoutParams(-1, -1));
         TextView title = UI.text(this, L.t("Восстановить из копии"), 54 * s, 0xFFFFFFFF, GlassView.MED);
-        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), Math.round(80 * s));
-        tl.leftMargin = Math.round(96 * s);
-        tl.topMargin = Math.round(50 * s);
-        root.addView(title, tl);
         sub = UI.text(this, L.t("Копии из папки «Загрузки»"), 26 * s, 0xA6FFFFFF, GlassView.REG);
-        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), Math.round(40 * s));
-        sl.leftMargin = Math.round(96 * s);
-        sl.topMargin = Math.round(132 * s);
-        root.addView(sub, sl);
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setClipChildren(false);
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setClipChildren(false);
-        sv.addView(col, new ViewGroup.LayoutParams(-1, -2));
-        FrameLayout.LayoutParams svl = new FrameLayout.LayoutParams(Math.round(1760 * s), H - Math.round(190 * s));
-        svl.leftMargin = Math.round(80 * s);
-        svl.topMargin = Math.round(182 * s);
-        root.addView(sv, svl);
+        PageScroll.attach(root, title, sub, col);
         setContentView(root);
         LiquidGlass.watch(getWindow());
         start();
@@ -111,7 +94,7 @@ public class BackupPickerActivity extends Activity {
             TextView t = UI.text(this, msg, 28 * s, 0x99FFFFFF, GlassView.REG);
             t.setSingleLine(false);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.round(1600 * s), Math.round(200 * s));
-            lp.leftMargin = Math.round(16 * s);
+            lp.leftMargin = Math.round(34 * s);
             lp.topMargin = Math.round(16 * s);
             col.addView(t, lp);
             col.getChildAt(0).requestFocus();

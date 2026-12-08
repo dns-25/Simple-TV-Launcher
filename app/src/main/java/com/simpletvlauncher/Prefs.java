@@ -10,15 +10,15 @@ import java.util.Set;
 
 /** Все настройки лаунчера в одном месте. */
 public class Prefs {
-    public static final String[] THEME_NAMES = {"Пурпур", "Океан", "Изумруд", "Графит", "Закат", "Индиго", "Бордо", "Бирюза", "Чёрный"};
-    public static final int[] THEME_COLORS = {0xFF9B2F7D, 0xFF2F6FB0, 0xFF2E9B6B, 0xFF6B6B6B, 0xFFC4572F, 0xFF4F46C8, 0xFF9C2A3A, 0xFF1F9AA8, 0xFF282828};
 
     private final SharedPreferences sp;
     private final Context ctx;
+    private String wp = "";        // начало ключей автосмены: пусто — фон рабочего стола, «sv_» — заставка
 
     public Prefs(Context c) {
         ctx = c.getApplicationContext();
         sp = ctx.getSharedPreferences("glasstv", Context.MODE_PRIVATE);
+        initBg();           // первым: пока настройки пусты, видно, что это новая установка
         initAnim();
         // Инверсия на светлых обоях один раз переводится в «Авто» у всех, и у тех, кто выбирал другое; дальше действует выбор
         // пользователя. В копии прежней версии пометки нет, поэтому после восстановления из неё тоже будет «Авто».
@@ -44,6 +44,14 @@ public class Prefs {
     }
 
     public SharedPreferences raw() { return sp; }
+
+    /** Те же настройки, но «автосмена обоев» относится к картинке заставки: свои папка или тема, интервал и очередь. */
+    Prefs forSaver() {
+        Prefs p = new Prefs(ctx);
+        p.wp = "sv_";
+        return p;
+    }
+    boolean saverScope() { return !wp.isEmpty(); }
 
     /**
      * Анимации по умолчанию — простые, и на новой установке, и у тех, кто настройку сам не менял. Выбор пользователя виден
@@ -73,13 +81,38 @@ public class Prefs {
         Weather.units = u - 1;
     }
 
-    public static final String[] BG_MODES = {"Градиент", "Изображение", "Видеофайл", "Сплошной цвет"};
+    public static final String[] BG_MODES = {"", "Изображение", "Видеофайл", "Сплошной цвет"};
     public static final int BG_SOLID = 3;
-    /** 0 градиент, 1 картинка, 2 видео, 3 сплошной цвет. Настройки старых версий переносятся в новую нумерацию. */
+    /** 1 картинка, 2 видео, 3 сплошной цвет. Номер 0 был у градиентов, которых больше нет. */
     public int bgMode() {
-        if (sp.contains("bgMode2")) return Math.max(0, Math.min(BG_SOLID, sp.getInt("bgMode2", 0)));
+        int m = storedBgMode();
+        return m == 1 || m == 2 ? m : BG_SOLID;
+    }
+    private int storedBgMode() {
+        if (sp.contains("bgMode2")) return sp.getInt("bgMode2", 0);
         int old = sp.getInt("bgMode", 0);
         return old == 2 ? 1 : old == 3 ? 2 : 0;
+    }
+    /**
+     * Настройки прежней версии (или её копии): градиент заменяется сплошным цветом того же названия, выбранный раньше
+     * сплошной цвет остаётся. На новой установке ничего не пишется — действует «Океан».
+     */
+    private void initBg() {
+        if (sp.contains("bg3")) return;
+        boolean update = !sp.getAll().isEmpty();
+        SharedPreferences.Editor e = sp.edit().putBoolean("bg3", true);
+        if (update) {
+            // у прежних версий по умолчанию было «Сверху», а приложения из «Всех приложений» открывались через меню
+            if (!sp.contains("gridPin")) e.putInt("gridPin", 0);
+            if (!sp.contains("oneTap")) e.putBoolean("oneTap", false);
+            int mode = storedBgMode(), theme = Math.max(0, Math.min(8, sp.getInt("theme", 3)));
+            if (mode == BG_SOLID) {
+                int old = sp.getInt("solidClr", 0);
+                if (!sp.contains("solid2")) e.putInt("solid2", old == 0 ? 0 : old == 1 ? 4 : old - 1);
+            } else if (mode == 0 || !sp.contains("solid2")) e.putInt("solid2", (theme + 1) % 9);
+            e.putInt("bgMode2", mode == 0 ? BG_SOLID : mode).remove("theme").remove("solidClr");
+        }
+        e.apply();
     }
     public void setBgMode(int v) { sp.edit().putInt("bgMode2", v).apply(); }
     /** Кнопка «Домой» ведёт в этот лаунчер (через службу спецвозможностей; по умолчанию да). */
@@ -139,7 +172,7 @@ public class Prefs {
 
     // ---- сетка приложений ----
     /** Размер плиток: 0 авто (по числу в ряду), 1…6 — очень маленькие, маленькие, небольшие, средние, крупные, огромные. */
-    public static final String[] TILE_NAMES = {"Авто", "Очень маленькие", "Маленькие", "Небольшие", "Средние", "Крупные", "Огромные"};
+    public static final String[] TILE_NAMES = {"Авто", "Очень маленькие", "Маленькие", "Небольшие", "Обычные", "Крупные", "Огромные"};
     public static final float[] TILE_W = {0, 128, 160, 200, 260, 340, 450};      // ширина плитки в условных пикселях (экран 1920 на 1080)
     public int tileSize() {
         int v = sp.contains("tileSize2") ? sp.getInt("tileSize2", 0) : tileSizeFromOld(sp.getInt("tileSize", 0));
@@ -150,7 +183,7 @@ public class Prefs {
     static int tileSizeFromOld(int old) { return old <= 0 ? 0 : old + 1; }
     /** Положение сетки по вертикали: 0 сверху, 1 по центру, 2 снизу. */
     public static final String[] PIN_NAMES = {"Сверху", "По центру", "Снизу"};
-    public int gridPin() { return Math.max(0, Math.min(2, sp.getInt("gridPin", 0))); }
+    public int gridPin() { return Math.max(0, Math.min(2, sp.getInt("gridPin", 1))); }
     public void setGridPin(int v) { sp.edit().putInt("gridPin", v).apply(); }
     /** Выравнивание плиток в ряду: 0 по ширине экрана, 1 по центру. На положение надписей не влияет. */
     public static final String[] ALIGN_NAMES = {"По ширине", "По центру"};
@@ -211,7 +244,7 @@ public class Prefs {
     public void setWallLuma(int v) { sp.edit().putInt("wallLuma", v).apply(); }
 
     /** Меню «Все приложения»: нажатие сразу открывает приложение, меню действий — по удержанию. */
-    public boolean oneTap() { return sp.getBoolean("oneTap", false); }
+    public boolean oneTap() { return sp.getBoolean("oneTap", true); }
     public void setOneTap(boolean v) { sp.edit().putBoolean("oneTap", v).apply(); }
 
     /** Кнопка «Все приложения» в верхней капсуле (когда кнопки настроек перенесены туда). */
@@ -230,8 +263,15 @@ public class Prefs {
     public int fontSize() { return Math.max(0, Math.min(2, sp.getInt("font", 1))); }
     public void setFontSize(int v) { sp.edit().putInt("font", v).apply(); UI.fs = FONT_K[v]; }
 
+    /** Размер часов и даты на главном экране. */
+    public static final String[] CLOCK_NAMES = {"Обычный", "Крупный"};
+    private static final float[] CLOCK_K = {1f, 1.15f};
+    public int clockSize() { return Math.max(0, Math.min(CLOCK_K.length - 1, sp.getInt("clockSize", 0))); }
+    public void setClockSize(int v) { sp.edit().putInt("clockSize", v).apply(); }
+    public float clockK() { return CLOCK_K[clockSize()]; }
+
     /** Размер названия приложения на главном экране: от «очень мелкого» (0) до «очень крупного» (4). Складывается с общим размером шрифта (умножается на него). */
-    public static final String[] TITLE_NAMES = {"Очень мелкий", "Меньше", "Стандарт", "Крупнее", "Очень крупный"};
+    public static final String[] TITLE_NAMES = {"Очень мелкий", "Меньше", "Обычный", "Крупнее", "Очень крупный"};
     private static final float[] TITLE_K = {0.72f, 0.86f, 1f, 1.15f, 1.3f};
     public int titleSize() { return Math.max(0, Math.min(4, sp.getInt("titleSz", 2))); }
     public void setTitleSize(int v) { sp.edit().putInt("titleSz", v).apply(); }
@@ -242,6 +282,27 @@ public class Prefs {
     public static final float[] SQUARE_W = {0, 96, 120, 145, 175, 215, 260};      // сторона квадратной плитки для размеров из TILE_NAMES, в условных пикселях
     public int tileShape() { return sp.getInt("tileShape", 0) == 1 ? 1 : 0; }
     public void setTileShape(int v) { sp.edit().putInt("tileShape", v).apply(); }
+
+    // ---- готовые макеты главного экрана ----
+    public static final String[] LAYOUT_NAMES = {"Баннеры, расположение по центру, три кнопки настроек снизу",
+            "Квадратные значки, расположение снизу, настройки в верхней капсуле"};
+    /** Форма, размер, в ряду, положение сетки, выравнивание, положение подписей, кнопки в капсуле. */
+    private static final int[][] LAYOUTS = {{0, 0, 7, 1, 0, 0, 0}, {1, 1, 15, 2, 1, 1, 1}};
+
+    /** Номер макета, которому настройки соответствуют сейчас, или -1. */
+    public int layout() {
+        int[] now = {tileShape(), tileSize(), cols(), gridPin(), gridAlign(), labelPos(), panelTop() ? 1 : 0};
+        for (int i = 0; i < LAYOUTS.length; i++)
+            if (java.util.Arrays.equals(now, LAYOUTS[i]) && showHdrs() && !noPanel()) return i;
+        return -1;
+    }
+    public void applyLayout(int i) {
+        int[] v = LAYOUTS[i];
+        sp.edit().putInt("tileShape", v[0]).putInt("tileSize2", v[1]).putInt("cols", v[2]).putInt("gridPin", v[3])
+                .putInt("gridAlign", v[4]).putInt("labelPos", v[5]).putBoolean("panelTop", v[6] == 1)
+                .putBoolean("showHdrs", true).putBoolean("noPanel", false).apply();
+        setShowAppsBtn(true);
+    }
 
     /** Имена, которые пользователь задал приложениям сам: пакет → имя (хранятся одной строкой JSON и попадают в резервную копию). */
     public String appNamesRaw() { return sp.getString("appNames", ""); }
@@ -323,23 +384,65 @@ public class Prefs {
         return Math.max(0, Math.min(WP_SEC.length - 1, v));
     }
     /** Короче этого интервал не ставится: картинке нужно время прочитаться и плавно появиться. */
+    // заставка: 1 — изображение, 2 — видео; интервалы в секундах, 0 — выключено
+    public int saverType() { return sp.getInt("svType", 1) == 2 ? 2 : 1; }
+    public void setSaverType(int v) { sp.edit().putInt("svType", v).apply(); }
+    // включение отдельно от времени: выключенное время сохраняется. Кто уже задавал время раньше, остаётся с включённым
+    public boolean saverOn() { return sp.getBoolean("svEnabled", sp.getLong("svSec", 0) > 0); }
+    public long saverTime() { long v = sp.getLong("svSec", 0); return v > 0 ? v : 300; }
+    public void setSaverOn(boolean v) { sp.edit().putLong("svSec", saverTime()).putBoolean("svEnabled", v).apply(); }
+    /** Через сколько включать заставку; 0 — не включать. */
+    public long saverSec() { return saverOn() ? saverTime() : 0; }
+    public void setSaverSec(long v) {
+        if (v > 0) sp.edit().putLong("svSec", v).putBoolean("svEnabled", true).apply();
+        else setSaverOn(false);
+    }
+    public boolean offOn() { return sp.getBoolean("offEnabled", sp.getLong("offSec", 0) > 0); }
+    public long offTime() { long v = sp.getLong("offSec", 0); return v > 0 ? v : 3600; }
+    public void setOffOn(boolean v) { sp.edit().putLong("offSec", offTime()).putBoolean("offEnabled", v).apply(); }
+    public long offSec() { return offOn() ? offTime() : 0; }
+    public void setOffSec(long v) {
+        if (v > 0) sp.edit().putLong("offSec", v).putBoolean("offEnabled", true).apply();
+        else setOffOn(false);
+    }
+    /** Предупреждение про системную заставку уже показывалось. */
+    public boolean svWarned() { return sp.getBoolean("svWarned", false); }
+    public void setSvWarned() { sp.edit().putBoolean("svWarned", true).apply(); }
+
+    /** Среди обоев не показываются картинки меньше Full HD — обычно это значки. */
+    public boolean hiResOnly() { return sp.getBoolean("hiResOnly", true); }
+    public void setHiResOnly(boolean v) { sp.edit().putBoolean("hiResOnly", v).apply(); }
+
+    // вид заставки: что на ней написано и где (затемнение 30 % постоянное)
+    /** «svClock», «svDate», «svWeather»: по умолчанию показывается всё. */
+    public boolean svOn(String key) { return sp.getBoolean(key, true); }
+    public void setSvOn(String key, boolean v) { sp.edit().putBoolean(key, v).apply(); }
+    public static final String[] SV_POS_NAMES = {"По центру", "Сверху", "Снизу", "Слева сверху", "Справа сверху", "Слева снизу", "Справа снизу", "Слева", "Справа"};
+    public boolean svShuffle() { return sp.getBoolean("svShuffle", false); }
+    public void setSvShuffle(boolean v) { sp.edit().putBoolean("svShuffle", v).apply(); }
+    public static final String[] SV_SIZE_NAMES = {"Маленький", "Обычный", "Крупный", "Очень крупный"};
+    public int svSize() { return Math.max(0, Math.min(SV_SIZE_NAMES.length - 1, sp.getInt("svSize2", 1))); }
+    public void setSvSize(int v) { sp.edit().putInt("svSize2", v).apply(); }
+    public int svPos() { return Math.max(0, Math.min(SV_POS_NAMES.length - 1, sp.getInt("svPos", 0))); }
+    public void setSvPos(int v) { sp.edit().putInt("svPos", v).apply(); }
+
     public static final long WP_MIN_SEC = 5;
     /** Интервал смены обоев, секунды; по умолчанию сутки. */
-    public long wpSec() { return Math.max(WP_MIN_SEC, sp.contains("wpSec") ? sp.getLong("wpSec", 86400) : WP_SEC[wpPreset()]); }
-    public void setWpSec(long v) { sp.edit().putLong("wpSec", Math.max(WP_MIN_SEC, v)).apply(); }
+    public long wpSec() { return Math.max(WP_MIN_SEC, saverScope() ? sp.getLong(wp + "wpSec", 300) : sp.contains("wpSec") ? sp.getLong("wpSec", 86400) : WP_SEC[wpPreset()]); }
+    public void setWpSec(long v) { sp.edit().putLong(wp + "wpSec", Math.max(WP_MIN_SEC, v)).apply(); }
     public long wpIntervalMs() { return wpSec() * 1000L; }
     /** Папка с обоями для автосмены: идентификатор папки в MediaStore и её название; пусто — автосмена выключена. */
-    public String wpBucket() { return sp.getString("wpBucket", ""); }
-    public String wpName() { return sp.getString("wpName", ""); }
+    public String wpBucket() { return sp.getString(wp + "wpBucket", ""); }
+    public String wpName() { return sp.getString(wp + "wpName", ""); }
     public void setWpFolder(String bucket, String name) {
-        sp.edit().putString("wpBucket", bucket).putString("wpName", name).remove("wpSeen").remove("wpCur").remove("wpOnline").apply();
+        sp.edit().putString(wp + "wpBucket", bucket).putString(wp + "wpName", name).remove(wp + "wpSeen").remove(wp + "wpCur").remove(wp + "wpOnline").apply();
     }
     /** Выключает автосмену, из какого бы источника она ни шла. */
-    public void clearWpFolder() { sp.edit().remove("wpBucket").remove("wpName").remove("wpSeen").remove("wpCur").remove("wpOnline").apply(); }
+    public void clearWpFolder() { sp.edit().remove(wp + "wpBucket").remove(wp + "wpName").remove(wp + "wpSeen").remove(wp + "wpCur").remove(wp + "wpOnline").apply(); }
     /** Тема онлайн-автосмены (номер в Wallhaven.THEMES); -1 — обои берутся не из интернета. */
-    public int wpOnline() { int v = sp.getInt("wpOnline", -1); return v >= 0 && v < Wallhaven.THEMES.length ? v : -1; }
+    public int wpOnline() { int v = sp.getInt(wp + "wpOnline", -1); return v >= 0 && v < Wallhaven.THEMES.length ? v : -1; }
     public void setWpOnline(int theme) {
-        sp.edit().putInt("wpOnline", theme).remove("wpBucket").remove("wpName").remove("wpSeen").remove("wpCur").apply();
+        sp.edit().putInt(wp + "wpOnline", theme).remove(wp + "wpBucket").remove(wp + "wpName").remove(wp + "wpSeen").remove(wp + "wpCur").apply();
     }
     /** Сколько обоев, скачанных автосменой, хранить (0 — без ограничения). Скачанные вручную не считаются и не удаляются. */
     public static final int[] WH_LIMITS = {20, 50, 100, 0};
@@ -347,14 +450,18 @@ public class Prefs {
     public int whLimit() { return Math.max(0, Math.min(WH_LIMITS.length - 1, sp.getInt("whLimit", 1))); }
     public void setWhLimit(int v) { sp.edit().putInt("whLimit", v).apply(); }
     /** Какие картинки папки уже были обоями в текущем круге (id через запятую) и какая стоит сейчас. */
-    public String wpSeen() { return sp.getString("wpSeen", ""); }
-    public void setWpSeen(String v) { sp.edit().putString("wpSeen", v).apply(); }
-    public long wpCur() { return sp.getLong("wpCur", -1); }
-    public void setWpCur(long v) { sp.edit().putLong("wpCur", v).apply(); }
-    public long wpLast() { return sp.getLong("wpLast", 0); }
-    public void setWpLast(long v) { sp.edit().putLong("wpLast", v).apply(); }
+    public String wpSeen() { return sp.getString(wp + "wpSeen", ""); }
+    public void setWpSeen(String v) { sp.edit().putString(wp + "wpSeen", v).apply(); }
+    public long wpCur() { return sp.getLong(wp + "wpCur", -1); }
+    public void setWpCur(long v) { sp.edit().putLong(wp + "wpCur", v).apply(); }
+    public long wpLast() { return sp.getLong(wp + "wpLast", 0); }
+    public void setWpLast(long v) { sp.edit().putLong(wp + "wpLast", v).apply(); }
     /** Автосмена работает: выбрана папка или онлайн-тема и тип фона «Изображение». */
-    public boolean wpActive() { return (!wpBucket().isEmpty() || wpOnline() >= 0) && bgMode() == 1; }
+    public boolean wpActive() { return (!wpBucket().isEmpty() || wpOnline() >= 0) && (saverScope() ? saverType() : bgMode()) == 1; }
+
+    /** Имя файла из интернета, который сейчас стоит обоями. */
+    String whCur() { return sp.getString(wp + "whCur", ""); }
+    void setWhCur(String v) { sp.edit().putString(wp + "whCur", v).apply(); }
 
     public boolean showVpnBtn() { return sp.getBoolean("showVpn", true); }
     public void setShowVpnBtn(boolean v) { sp.edit().putBoolean("showVpn", v).apply(); }
@@ -369,22 +476,18 @@ public class Prefs {
     public boolean showDate() { return sp.getBoolean("date", true); }
     public void setShowDate(boolean v) { sp.edit().putBoolean("date", v).apply(); }
 
-    public int theme() { return Math.max(0, Math.min(THEME_COLORS.length - 1, sp.getInt("theme", 3))); }
-    public void setTheme(int v) { sp.edit().putInt("theme", v).apply(); }
-    public int themeColor() { return THEME_COLORS[theme()]; }
-
-    /** Сплошной фон: чёрный, графит и цвета градиентов, затемнённые до их яркости (градиент в среднем вдвое темнее своего цвета). */
+    /** Цвета фона и их яркие пары — для плашек плиток без баннера. */
     public static final String[] SOLID_NAMES = {"Чёрный", "Пурпур", "Океан", "Изумруд", "Графит", "Закат", "Индиго", "Бордо", "Бирюза"};
-    public static final int[] SOLID_COLORS = {0xFF000000, 0xFF461538, 0xFF15324F, 0xFF154630, 0xFF6B6B6B, 0xFF582715, 0xFF24205A, 0xFF46131A, 0xFF0E454C};
-    // «solidClr» — номер в списке сборки, где вторым был серый (его заменяет графит)
-    public int solid() {
-        int old = sp.getInt("solidClr", 0);
-        int v = sp.getInt("solid2", old == 0 ? 0 : old == 1 ? 4 : old - 1);
-        return Math.max(0, Math.min(SOLID_COLORS.length - 1, v));
-    }
+    public static final int[] SOLID_COLORS = {0xFF000000, 0xFF701A5A, 0xFF12508C, 0xFF0F7048, 0xFF80808A, 0xFF93380F, 0xFF352C9C, 0xFF7A1428, 0xFF08707C};
+    private static final int[] TILE_COLORS = {0xFF282828, 0xFF9B2F7D, 0xFF2F6FB0, 0xFF2E9B6B, 0xFF6B6B6B, 0xFFC4572F, 0xFF4F46C8, 0xFF9C2A3A, 0xFF1F9AA8};
+    public int solid() { return Math.max(0, Math.min(SOLID_COLORS.length - 1, sp.getInt("solid2", 2))); }
     public void setSolid(int v) { sp.edit().putInt("solid2", v).apply(); }
-    /** Цвет, из которого строится фон: сплошной или цвет градиента. */
-    public int bgColor() { return bgMode() == BG_SOLID ? SOLID_COLORS[solid()] : themeColor(); }
+    public int bgColor() { return SOLID_COLORS[solid()]; }
+    public int tileColor() { return TILE_COLORS[solid()]; }
+
+    /** Виньетка, 0..100 %: своя для сплошного цвета (по умолчанию 70 %) и для картинки с видео (по умолчанию нет). */
+    public int vignette(boolean solid) { return Math.max(0, Math.min(100, sp.getInt(solid ? "vigSolid" : "vigPic", solid ? 70 : 0))); }
+    public void setVignette(boolean solid, int v) { sp.edit().putInt(solid ? "vigSolid" : "vigPic", v).apply(); }
 
     // ---- приложения ----
     public Set<String> hidden() {
@@ -412,6 +515,10 @@ public class Prefs {
     public void setWProvider(int v) { sp.edit().putInt("wProv3", v).apply(); clearWeather(); }
     public String providerName() { return W_NAMES[wProvider()]; }
 
+    /** Не показывать город в виджете на главном экране. */
+    public boolean hideCity() { return sp.getBoolean("hideCity", false); }
+    public void setHideCity(boolean v) { sp.edit().putBoolean("hideCity", v).apply(); }
+
     public String city() { return sp.getString("city", ""); }
     public double lat() { return Double.longBitsToDouble(sp.getLong("lat", Double.doubleToLongBits(Double.NaN))); }
     public double lon() { return Double.longBitsToDouble(sp.getLong("lon", Double.doubleToLongBits(Double.NaN))); }
@@ -431,11 +538,9 @@ public class Prefs {
     public void clearWeather() { sp.edit().remove("w_cur").remove("w_h3").remove("w_h24").remove("w_time").apply(); }
 
     // ---- фон ----
-    /** Затемнение картинки/видео на фоне, 0..80 %, по умолчанию 30 %. */
-    public int bgDim() { return Math.max(0, Math.min(80, sp.getInt("bgDim", 30))); }
+    /** Затемнение картинки/видео на фоне, 0..100 %, по умолчанию 30 %. */
+    public int bgDim() { return Math.max(0, Math.min(100, sp.getInt("bgDim", 30))); }
     public void setBgDim(int v) { sp.edit().putInt("bgDim", v).apply(); }
-    /** Цвет фона самих настроек: при градиенте и сплошном цвете — выбранный, иначе графит. */
-    public int settingsAccent() { return bgMode() == 0 || bgMode() == BG_SOLID ? bgColor() : THEME_COLORS[3]; }
 
     /** Насыщенность картинки/видео на фоне, 0..100 %, по умолчанию 100 % (без изменений). */
     public int bgSat() { return Math.max(0, Math.min(100, sp.getInt("bgSat", 100))); }

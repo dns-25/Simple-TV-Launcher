@@ -15,23 +15,23 @@ import android.view.Window;
  * «Жидкое стекло» (анимации в стиле tvOS): одна стеклянная пластина на окно, которая на пружинах перелетает
  * за выделением — по плиткам, кнопкам, строкам меню и настроек.
  *
- * Внешний вид и поведение перенесены из CleanYourTV (https://github.com/Gathin23/cleanyourtv),
+ * Внешний вид и поведение адаптированы из CleanYourTV (https://github.com/Gathin23/cleanyourtv),
  * MIT License, Copyright (c) 2026 Gathin. Полный текст лицензии: assets/licenses.txt.
- * Отличия: пружина своя (без AndroidX) и намного жёстче оригинала — без «желе» и отставания, стекло работает на всех экранах.
+ * Пружина своя (без AndroidX), жёсткая: без «желе» и отставания. Лицензия: assets/licenses.txt.
  *
  * Пластина лежит в наложении (overlay) окна и на разметку экранов не влияет. Перед выводом кадра она смотрит, где сейчас
  * выбранный элемент: прокрутку повторяет точно, а смену элемента или его места проходит пружиной.
  * Пока всё стоит на месте, ни одного кадра не запрашивается.
  */
 final class LiquidGlass extends View implements Choreographer.FrameCallback, ViewTreeObserver.OnPreDrawListener {
-    /** Увеличение выбранной плитки (как в оригинале) и длительности (там 260 и 180 мс). */
+    /** Увеличение выбранной плитки и длительности. */
     static final float SCALE = 1.10f;
     /** Перелёт размера плитки: без отскока, слабый, сильный (сильный — как в версии 1.7, слабый — вдвое меньше). */
     private static final float[] OVERSHOOT = {0f, 0.9f, 1.4f};
     static float overshoot() { return OVERSHOOT[UI.bounce]; }
     static final int TILE_IN = 120, TILE_OUT = 70;
     private static final int FADE_IN = 80, FADE_OUT = 70;
-    /** Пружина: в оригинале жёсткость 320, и перелёт тянется треть секунды; здесь — около одной восьмой. */
+    /** Пружина: перелёт длится около одной восьмой секунды. */
     private static final float STIFFNESS = 2000f;
     private static final double[] DAMPING = {0.995, 0.76, 0.64};     // ровно 1 формула пружины не допускает
     /**
@@ -137,7 +137,8 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
             offX = Math.max(-w, Math.min(w, cx - x));
             offY = Math.max(-h, Math.min(h, cy - y));
             start();
-        } else if (g.getLeft() != targetLeft || g.getTop() != targetTop) {  // плитку переставили
+        } else if ((g.getLeft() != targetLeft || g.getTop() != targetTop)    // плитку переставили
+                && g.getTranslationX() == 0 && g.getTranslationY() == 0) {   // переезжающую стекло и так сопровождает
             offX -= g.getLeft() - targetLeft;
             offY -= g.getTop() - targetTop;
             start();

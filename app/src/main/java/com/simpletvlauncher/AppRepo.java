@@ -26,6 +26,7 @@ public final class AppRepo {
         public Drawable icon, banner;
         public int color;          // кэш доминантного цвета (0 = ещё не считали)
         android.graphics.Bitmap square;      // готовая картинка квадратной плитки
+        android.graphics.Bitmap ownSquare, ownBanner;      // заданные пользователем (см. AppIcons)
         public ComponentName component() { return new ComponentName(pkg, cls); }
     }
 
@@ -68,6 +69,8 @@ public final class AppRepo {
                     } catch (Throwable ignored) {}
                 }
                 try { a.banner = ri.activityInfo.loadBanner(pm); } catch (Throwable ignored) {}
+                a.ownSquare = AppIcons.load(ctx, pkg, false);
+                a.ownBanner = AppIcons.load(ctx, pkg, true);
                 map.put(pkg, a);
             }
         }
@@ -112,10 +115,7 @@ public final class AppRepo {
             AppItem a = byPkg.get(p);
             if (a != null && used.add(p)) res.add(a);
         }
-        // новые приложения: по центру — на верхнюю строку (в начало), иначе в конец
-        boolean top = prefs.gridAlign() == 1;
-        int ins = 0;
-        for (AppItem a : all) if (byPkg.containsKey(a.pkg) && used.add(a.pkg)) { if (top) res.add(ins++, a); else res.add(a); }
+        for (AppItem a : all) if (byPkg.containsKey(a.pkg) && used.add(a.pkg)) res.add(a);       // новые приложения — в конец
         return res;
     }
 

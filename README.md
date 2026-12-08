@@ -2,7 +2,7 @@
 
 **English** | [Русский](README.ru.md) | [Українська](README.ua.md)
 
-A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tiles, weather, quick settings. No AndroidX, under 200 KB.
+A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tiles, weather, quick settings. No AndroidX, just over 200 KB.
 
 **Current source version: 1.9.** Interface languages: Russian, English and Ukrainian.
 
@@ -98,5 +98,3 @@ Tested on RockTek G2, Mecool KM2 Deluxe, Xiaomi TV A Pro 2026, Philips 50PUS8506
 
 ## License
 MIT, see [LICENSE](LICENSE).
-
-The tvOS-style animations are adapted from [CleanYourTV](https://github.com/Gathin23/cleanyourtv) (MIT, © 2026 Gathin), license text: [licenses.txt](app/src/main/assets/licenses.txt).

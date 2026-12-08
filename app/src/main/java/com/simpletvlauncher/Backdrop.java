@@ -21,7 +21,7 @@ final class Backdrop {
     private static final RectF R = new RectF();
     private static final int[] A = new int[2], B = new int[2];
 
-    // Подложка меню из самого фона (кадр видео, картинка или градиент): маленькая картинка считается мгновенно и один раз
+    // Подложка меню из самого фона (кадр видео, картинка или сплошной цвет): маленькая картинка считается мгновенно и один раз
     // на фон, а не снимком окна (живое видео в него не попадает, а плитки приложений только грязнят цвет).
     private static final int STILL_DOWN = 16;
     private static Bitmap stillSoft, stillHard;
@@ -69,6 +69,9 @@ final class Backdrop {
         return b;
     }
 
+    /** Обои сменились, пока окно открыто: тот же объект получает новый снимок, ссылки из кнопок остаются. */
+    void retake(Activity a) { captureFrom(a); }
+
     private void captureFrom(Activity a) {
         soft = null; hard = null; decor = null; fromStill = false;
         try {
@@ -82,7 +85,7 @@ final class Backdrop {
             capturing = true;
             try { d.draw(c); } finally { capturing = false; }
             Bitmap s = smooth(blur(b, 2)), hd = smooth(blur(b, 4));     // сквозь стекло угадываются плитки, но без резких краёв
-            if (bg != null && bg.stillReady()) {        // цвет самого фона (кадр видео / картинка / градиент) поверх снимка
+            if (bg != null && bg.stillReady()) {        // цвет самого фона (кадр видео / картинка / сплошной цвет) поверх снимка
                 tint(s, stillSoft);
                 tint(hd, stillHard);
                 fromStill = true;

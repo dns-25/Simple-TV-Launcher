@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
     private ScrollView sv;
     private BgView bg;
     private VideoBg video;
+    private Saver saver;
     private HighlightView hlTop, hlGrid, hlTopR, hlGridR;     // под плитками (таблетка, тень) и поверх (кольцо)
     private LiquidGlass liquid;                 // стекло анимаций tvOS
     private boolean liquidOn;
@@ -164,6 +165,18 @@ public class MainActivity extends Activity {
 
         @Override protected void drawContent(Canvas c) {
             int w = getWidth(), hh = getHeight();
+            android.graphics.Bitmap own = square ? item.ownSquare : item.ownBanner;
+            if (own != null) {
+                float sc = Math.max(w / (float) own.getWidth(), hh / (float) own.getHeight());
+                float dw = own.getWidth() * sc, dh = own.getHeight() * sc;
+                p.setStyle(Paint.Style.FILL);
+                p.setShader(null);
+                p.setColor(0xFF000000);
+                p.setFilterBitmap(true);
+                squareDst.set((w - dw) / 2, (hh - dh) / 2, (w + dw) / 2, (hh + dh) / 2);
+                c.drawBitmap(own, null, squareDst, p);
+                return;
+            }
             if (square && item.icon != null) {
                 drawSquare(c, w);
                 return;
@@ -262,6 +275,7 @@ public class MainActivity extends Activity {
         fsBuilt = UI.fs;
         tkBuilt = prefs.titleK();
         shapeBuilt = prefs.tileShape();
+        ck = prefs.clockK();
         Icons.init(this);
         android.util.DisplayMetrics m = getResources().getDisplayMetrics();
         W = m.widthPixels;
@@ -276,16 +290,24 @@ public class MainActivity extends Activity {
         // рисуется только фон, весь интерфейс появляется разом, уже готовым
         root = new FrameLayout(this) {
             @Override protected boolean drawChild(android.graphics.Canvas c, View child, long time) {
+                if (saver.covering != null) return child == saver.covering && super.drawChild(c, child, time);      // под заставкой ничего не рисуется
                 return (ready || child == video || child == bg) && super.drawChild(c, child, time);
             }
         };
         video = new VideoBg(this);
         video.setVisibility(View.GONE);
         root.addView(video, new FrameLayout.LayoutParams(-1, -1));
-        bg = new BgView(this, prefs.themeColor());
+        bg = new BgView(this, prefs.bgColor());
         bg.setLive(video);
         Frost.bg = bg;
         root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
+        saver = new Saver(this, root, new Saver.Host() {
+            @Override public void starting() { liquid.hold(true); }      // стеклянная пластина лежит поверх окна и перекрыла бы заставку
+            @Override public void covered() { MainActivity.this.video.stop(); }
+            @Override public void restore() { liquid.hold(false); applyBackground(); }
+            @Override public boolean blocked() { return saverBlocked(); }
+            @Override public void hold() { MainActivity.this.video.pause(); }
+        }, false);
         hlTop = new HighlightView(this);
         hlGrid = new HighlightView(this);
         hlTopR = new HighlightView(this);
@@ -441,6 +463,7 @@ public class MainActivity extends Activity {
     @Override public void onConfigurationChanged(android.content.res.Configuration cfg) {
         super.onConfigurationChanged(cfg);
         L.init(this);           // язык системы сменился, а в лаунчере выбрано «Авто»
+        if (!resumed && !systemLocale().equals(namesLocale)) staleNames = true;
         if (L.version != langV || screenChanged()) recreate();
     }
 
@@ -457,9 +480,10 @@ public class MainActivity extends Activity {
         super.onResume();
         Wake.cancelRepeat();     // вернулись в лаунчер: повторное переключение на вход уже не нужно
         L.init(this);
-        if (L.version != langV || screenChanged() || fsBuilt != UI.fs || tkBuilt != prefs.titleK() || shapeBuilt != prefs.tileShape()) { recreate(); return; }      // сменили язык, размер шрифта, форму плиток или разрешение — экран строится заново
+        if (L.version != langV || screenChanged() || fsBuilt != UI.fs || tkBuilt != prefs.titleK() || shapeBuilt != prefs.tileShape() || ck != prefs.clockK()) { recreate(); return; }      // сменили язык, размер шрифта, форму плиток или разрешение — экран строится заново
         resumed = true;
         onScreen = this;
+        if (saver != null && hasWindowFocus()) saver.arm();
         h.removeCallbacks(forgetReturn);        // стол снова на экране: запомненное приложение скоро забывается
         if (returnPkg != null) h.postDelayed(forgetReturn, FORGET_MS);
         Frost.bg = bg;      // другие экраны подменяют его своим фоном
@@ -467,7 +491,9 @@ public class MainActivity extends Activity {
             applyPrefs();
             if (!all.isEmpty()) applyApps();
         }
-        if (namesBuilt != null && !namesBuilt.equals(prefs.appNamesRaw())) loadApps();      // приложению задали своё имя во «Всех приложениях»
+        // приложению задали своё имя во «Всех приложениях» или сменили язык системы. Пока лаунчер был не на экране, система
+        // могла отдать названия ещё на прежнем языке, поэтому после возврата они читаются заново
+        if (namesBuilt != null && (staleNames || !namesBuilt.equals(prefs.appNamesRaw()) || iconsBuilt != AppIcons.version || !systemLocale().equals(namesLocale))) loadApps();
         // Системное подтверждение сопряжения/разрешения закрылось над нашим меню.
         // Фон и сетка уже готовы: не перезагружаем их и не сбрасываем подсветку.
         if (bluetooth != null && bluetooth.panelShown()) {
@@ -519,7 +545,7 @@ public class MainActivity extends Activity {
     private void rotateWallpaper() {
         if (wpBusy || !resumed) return;
         // обои меняются только пока лаунчер на экране и в фокусе (не закрыт меню или другим окном); иначе чуть позже проверяем снова
-        if (!hasWindowFocus() || (dialog != null && dialog.isShowing())) {
+        if (!hasWindowFocus() || (dialog != null && dialog.isShowing()) || bluetoothOpen()) {
             h.removeCallbacks(wpTick);
             h.postDelayed(wpTick, 3000);
             return;
@@ -529,14 +555,24 @@ public class MainActivity extends Activity {
             final boolean changed = Bg.wpNext(this, prefs);
             runOnUiThread(() -> {
                 wpBusy = false;
-                if (changed && resumed) {
-                    bg.fadeNext();          // новая картинка проявляется плавно поверх прежней
-                    applyBackground();
-                }
+                if (changed) wpShow.run();
                 scheduleWallpaper();
             });
         });
     }
+
+    private boolean bluetoothOpen() { return bluetooth != null && bluetooth.panelShown(); }
+
+    /** Новая картинка проявляется плавно поверх прежней; если Bluetooth-меню открыли, пока она готовилась, — после него. */
+    private final Runnable wpShow = new Runnable() {
+        @Override public void run() {
+            h.removeCallbacks(this);
+            if (!resumed) return;
+            if (bluetoothOpen()) { h.postDelayed(this, 1000); return; }
+            bg.fadeNext();
+            applyBackground();
+        }
+    };
 
     private final Runnable lateResume = new Runnable() {
         @Override public void run() {
@@ -560,6 +596,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        resumed = false;        // до уборки заставки: иначе она запустила бы фоновое видео
+        saver.stop();
         if (movingButton != null) endMove();
         cancelOk();
         if (bluetooth != null) bluetooth.stop();
@@ -592,6 +630,7 @@ public class MainActivity extends Activity {
     }
 
     private void homePressed() {
+        if (saver.hide(true)) { saver.arm(); return; }      // «Домой» только убирает заставку
         // нажатие Home: закрыть всё лишнее и вернуться на плитку приложения, из которого вышли; на самом столе — к первой
         if (bluetooth != null) bluetooth.closePanel();
         if (dialog != null && dialog.isShowing()) dialog.dismiss();
@@ -706,7 +745,11 @@ public class MainActivity extends Activity {
     }
 
     private static final float BOTTOM_PAD = 46f;     // отступ под «Настройками» — такой же, как над верхними кнопками, в условных пикселях
-    private static final float TOP_BAR_END = 130f;   // нижний край верхних кнопок и виджета погоды
+    private float ck = 1f;                           // множитель размера часов и даты, с которым построен экран
+    /** Нижний край верхних кнопок и виджета погоды, в условных пикселях. */
+    private float barEnd() { return 46 + 84; }
+    /** Насколько крупные часы с датой спускаются ниже обычных. */
+    private float clockDrop() { return 78 * (ck - 1f); }
     private static final float END_PAD = 40f;        // отступ под матовой панелью, когда нижней панели «Настройки» нет
     private static final float CAPS_HALF = 0.36f;    // половина высоты заглавных букв в долях размера шрифта
     private float topGap, setLabelH;                 // видимый просвет под верхними кнопками и высота подписи над нижними
@@ -749,6 +792,63 @@ public class MainActivity extends Activity {
         v.setLayoutParams(lp);
     }
 
+    /** С любыми анимациями переставленные элементы не прыгают на новые места, а переезжают туда. */
+    private void slide(List<? extends View> views, Runnable place) {
+        if (UI.anim == Prefs.ANIM_NONE) { place.run(); return; }
+        float[] from = new float[views.size() * 2];
+        for (int i = 0; i < views.size(); i++) {
+            View v = views.get(i);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+            from[2 * i] = lp.leftMargin + v.getTranslationX();
+            from[2 * i + 1] = lp.topMargin + v.getTranslationY();
+        }
+        place.run();
+        for (int i = 0; i < views.size(); i++) {
+            View v = views.get(i);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+            float dx = from[2 * i] - lp.leftMargin, dy = from[2 * i + 1] - lp.topMargin;
+            android.animation.Animator old = sliding.remove(v);
+            if (old != null) old.cancel();
+            v.setTranslationX(dx);
+            v.setTranslationY(dy);
+            if (dx == 0 && dy == 0) continue;
+            // свой аниматор: v.animate() занят увеличением в фокусе, и его отмена остановила бы переезд
+            android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
+                    android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_X, dx, 0f),
+                    android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dy, 0f));
+            a.setDuration(240);
+            a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+            // тот, кого несут, проезжает поверх соседей, а не под ними
+            if (v == movingButton || v == movingTile) v.setTranslationZ(1f);
+            a.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator x) { v.setTranslationZ(0f); }
+            });
+            sliding.put(v, a);
+            a.start();
+        }
+    }
+    private final java.util.HashMap<View, android.animation.Animator> sliding = new java.util.HashMap<>();
+
+    /** Простые анимации: рамка или белая подложка переносимого едет вместе с ним, а не ждёт на новом месте. */
+    private void glide(View carried) {
+        if (UI.anim != Prefs.ANIM_SIMPLE) return;
+        float dx = carried.getTranslationX(), dy = carried.getTranslationY();
+        if (dx == 0 && dy == 0) return;
+        for (HighlightView hl : hls()) {
+            if (hl.getVisibility() != View.VISIBLE) continue;
+            android.animation.Animator old = sliding.remove(hl);
+            if (old != null) old.cancel();
+            float x = hl.getTranslationX(), y = hl.getTranslationY();
+            android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofPropertyValuesHolder(hl,
+                    android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_X, x + dx, x),
+                    android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, y + dy, y));
+            a.setDuration(240);
+            a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+            sliding.put(hl, a);
+            a.start();
+        }
+    }
+
     private final View.OnFocusChangeListener focusL = new View.OnFocusChangeListener() {
         @Override public void onFocusChange(View v, boolean has) { if (has) onFocused(v); }
     };
@@ -768,17 +868,17 @@ public class MainActivity extends Activity {
         float topY = 46 * s, ph = 84 * s;
 
         // часы справа (24-часовой формат)
-        clock = UI.style(new OutlineText(this), "00:00", 96 * s, 0xFFFFFFFF, GlassView.LIGHT, false);
+        clock = UI.style(new OutlineText(this), "00:00", 96 * s * ck, 0xFFFFFFFF, GlassView.LIGHT, false);
         clock.setLetterSpacing(-0.02f);
         clock.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         float cw = clock.getPaint().measureText("88:88") * 1.04f + 8 * s;
-        place(clock, W - mx - cw, 31 * s, cw, 104 * s);
+        place(clock, W - mx - cw, (88 - 57 * ck) * s, cw, 104 * s * ck);
 
-        dateTv = UI.style(new OutlineText(this), "", 23 * s, 0xA6FFFFFF, GlassView.REG, true);
+        dateTv = UI.style(new OutlineText(this), "", 23 * s * ck, 0xA6FFFFFF, GlassView.REG, true);
         dateTv.fine();
         dateTv.setLetterSpacing(0.12f);
         dateTv.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        place(dateTv, W - mx - 700 * s, 140 * s, 700 * s, 36 * s);
+        place(dateTv, W - mx - 900 * s, (88 + 52 * ck) * s, 900 * s, 36 * s * ck);
 
         // капсула с кнопками слева от часов
         capsule = new GlassView(this);
@@ -799,7 +899,7 @@ public class MainActivity extends Activity {
         bluetooth = new BluetoothStatus(this, this::updateBluetooth);
         btnBluetooth = glass(ph / 2, Icons.BLUETOOTH, null);
         btnBluetooth.title = L.t("Bluetooth-устройства");
-        btnBluetooth.setOnClickListener(v -> { if (!kidBlocked()) bluetooth.openPanel(); });
+        btnBluetooth.setOnClickListener(v -> { if (!kidBlocked()) bluetooth.click(); });
         btnGear = glass(ph / 2, Icons.GEAR, null);
         btnApps = glass(ph / 2, Icons.GRID, null);
         btnLauncher = glass(ph / 2, Icons.TUNE, null);
@@ -816,7 +916,7 @@ public class MainActivity extends Activity {
         btnVpn.setOnClickListener(v -> onVpnClick());
         btnGear.title = L.t("Настройки системы");
         btnNet.setOnClickListener(v -> { if (!kidBlocked()) UI.action(this, Settings.ACTION_WIFI_SETTINGS); });
-        btnGear.setOnClickListener(v -> { if (!kidBlocked()) UI.actionFresh(this, Settings.ACTION_SETTINGS); });
+        btnGear.setOnClickListener(v -> { if (!kidBlocked()) SystemSettings.open(this); });
         btnVpn.iconColor = 0x66FFFFFF;
         String[] flags = {"showSearch", "srcHide", "showVpn", "showBluetooth", "showNet", "showAppsBtn", null, "showGear"};
         GlassView[] defaults = buttonDefaults(true);
@@ -855,7 +955,7 @@ public class MainActivity extends Activity {
         notice.frosted = true;
         notice.focusScale = 1f;
         notice.solidFocus = false;
-        place(notice, W - mx - nw, 182 * s, nw, nh);
+        place(notice, W - mx - nw, (barEnd() + 52) * s, nw, nh);
         noticeW = nw;
         placeNotice();
         notice.painter = (c, v) -> v.text(c, msg, v.getWidth() / 2f, v.getHeight() * 0.66f, v.getHeight() * 0.46f, 0xE6FFFFFF, 1, Paint.Align.CENTER, v.getWidth() - v.getHeight() * 0.3f);
@@ -867,7 +967,6 @@ public class MainActivity extends Activity {
     private float noticeW, frostTop;
 
     private static final float NOTICE_H = 44f, NOTICE_GAP = 8f;   // высота плашки и наименьший просвет до того, что под ней
-    private static final float NOTICE_LEFT_Y = 142f;              // сразу под виджетом погоды (и под часами, если дата скрыта)
 
     /**
      * У плашки два места: справа сразу под датой (без даты — под временем) и слева сразу под виджетом погоды.
@@ -876,14 +975,14 @@ public class MainActivity extends Activity {
     private void placeNotice() {
         if (notice == null) return;
         float y = rightNoticeY(), x = W - mx - noticeW;
-        if (noticeBlocked(x, x + noticeW, y + NOTICE_H * s)) { x = mx; y = NOTICE_LEFT_Y * s; }
+        if (noticeBlocked(x, x + noticeW, y + NOTICE_H * s)) { x = mx; y = (barEnd() + 12) * s; }
         moveTo(notice, x, y);
         fadeNotice();
     }
 
     private float rightNoticeY() {
         // нижний край букв даты: середина её строки плюс половина заглавной буквы
-        return prefs.showDate() ? (158 + CAPS_HALF * 23 * UI.fs + 10) * s : NOTICE_LEFT_Y * s;
+        return prefs.showDate() ? (88 + 70 * ck + CAPS_HALF * 23 * ck * UI.fs + 10) * s : (barEnd() + 12 + 36 * (ck - 1f)) * s;
     }
 
     /** Достаёт ли что-нибудь из блока приложений до плашки, занимающей x0..x1 и заканчивающейся на высоте bottom. */
@@ -957,7 +1056,7 @@ public class MainActivity extends Activity {
             cl.width = Math.round(cw0);
             cl.leftMargin = Math.round(cx0);
             clock.setLayoutParams(cl);
-            slots.put(clock, new RectF(cx0, 31 * s, cx0 + cw0, 31 * s + 104 * s));
+            slots.put(clock, new RectF(cx0, (88 - 57 * ck) * s, cx0 + cw0, (88 + 47 * ck) * s));
         }
         float clockLeft = slots.get(clock).left;
         if (prefs.clock12()) {
@@ -1077,7 +1176,7 @@ public class MainActivity extends Activity {
         if (kidBlocked()) return;
         switch (i) {
             case 0: startActivity(new Intent(this, ManageActivity.class)); break;
-            case 1: UI.actionFresh(this, Settings.ACTION_SETTINGS); break;
+            case 1: SystemSettings.open(this); break;
             case 2: startActivity(new Intent(this, SettingsActivity.class)); break;
         }
     }
@@ -1116,16 +1215,16 @@ public class MainActivity extends Activity {
         boolean midGroup = ctr || (gridOff > 0.5f && n >= cols);
         buttonsX = midGroup ? (W - (2 * 324 + 300) * s) / 2f : mx + gridOff;
         // appsH — видимая высота блока приложений: от названия до низа матовой панели
-        float appsH = frostTop - TOP_BAR_END * s - topGap + ph;
+        float appsH = frostTop - barEnd() * s - topGap + ph;
         if (pt) {
             // нижней панели нет: ни заголовка, ни кнопок, ни отступа под ними — ниже матовой панели остаётся лишь небольшой край
             contentH = Math.round(panelEnd + END_PAD * s);
-            float even = (winH - TOP_BAR_END * s - appsH) / 2f;     // «по центру»: над блоком и под ним поровну
+            float even = (winH - barEnd() * s - appsH) / 2f;     // «по центру»: над блоком и под ним поровну
             pinWant = mode == 0 ? 0 : Math.max(0, mode == 1 ? even - topGap : winH - vy - contentH);
         } else {
             // Симметрия — между самими блоками: просвет «верхние кнопки → приложения» равен просвету «приложения → настройки».
             // Отступ от нижних кнопок до края экрана не фиксирован: всё лишнее место уходит вниз.
-            float rest = winH - TOP_BAR_END * s - appsH - setLabelH - panelH;      // на три просвета: два между блоками и нижний
+            float rest = winH - barEnd() * s - appsH - setLabelH - panelH;      // на три просвета: два между блоками и нижний
             float below = botGap;       // не помещается — обычный отступ и прокрутка
             pinWant = 0;
             if (rest >= 2 * topGap + BOTTOM_PAD * s) {
@@ -1138,10 +1237,10 @@ public class MainActivity extends Activity {
                 // обычные просветы не помещаются: оба сжимаются поровну, а блок приложений чуть поднимается
                 float even = (rest - BOTTOM_PAD * s) / 2f;
                 // без названия панель не должна наезжать на дату под часами
-                float min = Math.max(30 * s, 52 * s - (frostTop - TOP_BAR_END * s - topGap));
-                if (prefs.labelPos() == 2) min = Math.max(min, 52 * s);      // справа под датой стоят и надписи — выше неё не поднимаются
+                float min = Math.max(30 * s, (52 + clockDrop()) * s - (frostTop - barEnd() * s - topGap));
+                if (prefs.labelPos() == 2) min = Math.max(min, (52 + clockDrop()) * s);      // справа под датой стоят и надписи — выше неё не поднимаются
                 // под плашкой спецвозможностей (в левом, самом высоком её месте) всегда остаётся просвет
-                if (noticeOn()) min = Math.max(min, (NOTICE_LEFT_Y + NOTICE_H + NOTICE_GAP - TOP_BAR_END) * s);
+                if (noticeOn()) min = Math.max(min, (12 + NOTICE_H + NOTICE_GAP) * s);
                 if (even >= min) {
                     below = even + setLabelH;
                     pinWant = even - topGap;
@@ -1171,7 +1270,7 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------ настройки / данные
     private String sigOf() {
-        return prefs.hidden().toString() + prefs.order() + prefs.theme() + prefs.showDate()
+        return prefs.hidden().toString() + prefs.order() + prefs.solid() + prefs.hideCity() + prefs.showDate()
                 + prefs.cols() + prefs.bgMode() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showBluetoothBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
                 + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.anim() + prefs.lightMode() + prefs.showAppsBtn() + prefs.buttonOrder(true) + prefs.buttonOrder(false);
     }
@@ -1183,7 +1282,7 @@ public class MainActivity extends Activity {
     private void geom() {
         boolean ti = prefs.showTitle(), hd = prefs.showHdrs();
         float f = titleF(), top;
-        if (!ti) top = 194 + (hd ? 48 : 0);
+        if (!ti) top = 194 + (hd ? 48 : clockDrop());
         else if (hd) top = 335 + (f > 1f ? 115 : 80) * (f - 1f);      // при крупном шрифте под названием больше места до подписи категории
         else {
             // подписей нет: панель начинается сразу под названием (низ выносных элементов букв плюс небольшой зазор)
@@ -1198,7 +1297,7 @@ public class MainActivity extends Activity {
         // видимый верх блока приложений: буквы названия, без него — подписи «Приложения», без подписей — сама панель
         float seen = ti ? 197 + 56 * (f - 1f) + 45 * Math.max(1f, prefs.titleK()) - CAPS_HALF * 68 * f
                 : hd ? top - 30 - CAPS_HALF * 21 * UI.fs : top;
-        topGap = (seen - TOP_BAR_END) * s;                  // видимый просвет под верхними кнопками
+        topGap = (seen - barEnd()) * s;                  // видимый просвет под верхними кнопками
         setLabelH = (hd ? 28 + CAPS_HALF * 21 * UI.fs : 0) * s;     // от верха букв «Настройки» до нижних кнопок
         botGap = topGap + setLabelH;                        // под панелью виден такой же просвет, как под верхними кнопками
         applyPin();
@@ -1301,11 +1400,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Режим фона: 0 градиент, 1 картинка, 2 видео. Без файла — фиксированный градиент. */
+    /** Режим фона: 1 картинка, 2 видео, 3 сплошной цвет. Без файла — сплошной цвет. */
     private void applyBackground() {
+        if (saver.covering != null) return;      // под заставкой фоновое видео не запускается
         int mode = prefs.bgMode();
-        if (mode == 1 && !Bg.has(this)) mode = 0;
-        if (mode == 2 && !Bg.hasVideo(this)) mode = 0;
+        if (mode == 1 && !Bg.has(this)) mode = Prefs.BG_SOLID;
+        if (mode == 2 && !Bg.hasVideo(this)) mode = Prefs.BG_SOLID;
         bg.setMode(mode);
         bg.setAccent(prefs.bgColor());
         if (mode == 2) {
@@ -1318,12 +1418,22 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Открыта панель Bluetooth или идёт перестановка — заставка подождёт. */
+    boolean saverBlocked() { return moving || (bluetooth != null && bluetooth.panelShown()); }
+
     private String namesBuilt;      // пользовательские имена, с которыми загружен список приложений
 
-    private int appsLoad;
+    private String namesLocale;
+    private static boolean staleNames;
+    private static String systemLocale() { return android.content.res.Resources.getSystem().getConfiguration().locale.toString(); }
+
+    private int appsLoad, iconsBuilt;
     private void loadApps() {
         final int generation = ++appsLoad;
         namesBuilt = prefs.appNamesRaw();
+        iconsBuilt = AppIcons.version;
+        namesLocale = systemLocale();
+        if (resumed) staleNames = false;
         Weather.IO.execute(() -> {
             final List<AppRepo.AppItem> l = AppRepo.loadAll(this);
             runOnUiThread(() -> {
@@ -1343,6 +1453,8 @@ public class MainActivity extends Activity {
 
     private void applyApps() {
         visible = AppRepo.visible(all, prefs);
+        // порядок запоминается с первого показа: иначе только что установленное приложение встаёт по алфавиту в середину, а не последним
+        if (prefs.order().isEmpty() && !visible.isEmpty()) AppRepo.saveOrder(prefs, visible);
         computeGrid();
         rebuildTiles();
         layoutContent();
@@ -1370,7 +1482,7 @@ public class MainActivity extends Activity {
         float rad = sq ? th * 0.23f : 22 * s;
         for (int i = 0; i < visible.size(); i++) {
             final AppRepo.AppItem it = visible.get(i);
-            final AppTile t = new AppTile(this, it, prefs.themeColor());
+            final AppTile t = new AppTile(this, it, prefs.tileColor());
             t.radius = rad;
             t.square = sq;
             t.setOnFocusChangeListener(focusL);
@@ -1543,6 +1655,9 @@ public class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (!hasFocus) cancelOk();
+        if (saver == null) return;
+        if (hasFocus && resumed) saver.arm();
+        else saver.stop();
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
@@ -1553,7 +1668,17 @@ public class MainActivity extends Activity {
         if (code == 86) bluetooth.searchResult();
     }
 
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (saver != null && e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+            boolean was = saver.hide(true);
+            saver.arm();
+            if (was) return true;
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (saver != null && saver.key(e)) { Wake.cancelHomeReturn(); return true; }
         if (bluetooth != null && bluetooth.panelShown()) {
             if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
                 if (e.getAction() == KeyEvent.ACTION_UP) bluetooth.back();
@@ -1634,9 +1759,10 @@ public class MainActivity extends Activity {
                         int i = movingButtons.indexOf(movingButton), step = kc == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1, to = i + step;
                         while (to >= 0 && to < movingButtons.size() && movingButtons.get(to).getVisibility() != View.VISIBLE) to += step;
                         if (to >= 0 && to < movingButtons.size()) {
+                            View other = movingButtons.get(to);
                             movingButtons.set(i, movingButtons.get(to)); movingButtons.set(to, movingButton);
-                            if (movingTop) layoutTop(); else layoutContent();
-                            moveHighlight(movingButton); ensureVisible(movingButton);
+                            slide(java.util.Arrays.asList(movingButton, other), movingTop ? this::layoutTop : this::layoutContent);
+                            moveHighlight(movingButton); glide(movingButton); ensureVisible(movingButton);
                         }
                     }
                 }
@@ -1659,8 +1785,9 @@ public class MainActivity extends Activity {
                 if (ni >= 0 && ni < tiles.size() && ni != i) {
                     visible.add(ni, visible.remove(i));
                     tiles.add(ni, tiles.remove(i));
-                    for (int k = 0; k < tiles.size(); k++) moveTo(tiles.get(k), slotX(k), slotY(k));
+                    slide(tiles, () -> { for (int k = 0; k < tiles.size(); k++) moveTo(tiles.get(k), slotX(k), slotY(k)); });
                     moveHighlight(movingTile);
+                    glide(movingTile);
                     ensureVisible(movingTile);
                 }
             }
@@ -1994,7 +2121,7 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------ погода
-    private void maybeRefreshWeather() {
+    void maybeRefreshWeather() {
         if (!prefs.hasLocation()) return;
         if (wd == null || System.currentTimeMillis() - wd.fetched > 30 * 60 * 1000L) refreshWeather(false);
     }
@@ -2013,14 +2140,14 @@ public class MainActivity extends Activity {
         });
     }
 
-    private String weatherHeading(Weather.Pt p) {
+    /** Две строки виджета. Город скрыт — на его месте состояние погоды, и точка-разделитель в верхней строке не нужна. */
+    private String[] weatherLines(Weather.Pt p) {
         String status = p.desc == null ? "" : p.desc;
-        if (p.feel == null) return status;
-        return L.t("Ощущается как") + " " + Weather.tempNumber(p.feel) + (status.isEmpty() ? "" : " · " + status);
-    }
-
-    private String weatherCity() {
-        return wd.city == null ? "" : wd.city;
+        // со скрытым городом это единственная строка с числом под крупной температурой — с единицами; иначе они не нужны
+        String feel = p.feel == null ? "" : L.t("Ощущается как") + " " + (prefs.hideCity() ? Weather.temp(p.feel) : Weather.tempNumber(p.feel));
+        String both = feel.isEmpty() ? status : status.isEmpty() ? feel : feel + " · " + status;
+        if (!prefs.hideCity()) return new String[]{both, wd.city == null ? "" : wd.city};
+        return feel.isEmpty() ? new String[]{status, ""} : new String[]{feel, status};
     }
 
     // Ширина виджета погоды по содержимому, крупнее значок и температура, текст по центру видимых букв.
@@ -2046,14 +2173,15 @@ public class MainActivity extends Activity {
         } else {
             Weather.Pt p = wd.cur;
             float temp = measureWeatherText(paint, Weather.temp(p.t), height * WEATHER_TEMP_SIZE, GlassView.MED);
-            float condition = measureWeatherText(paint, weatherHeading(p), height * WEATHER_TEXT_SIZE, GlassView.REG);
-            float detail = measureWeatherText(paint, weatherCity(), height * WEATHER_TEXT_SIZE, GlassView.REG);
+            String[] lines = weatherLines(p);
+            float condition = measureWeatherText(paint, lines[0], height * WEATHER_TEXT_SIZE, GlassView.REG);
+            float detail = measureWeatherText(paint, lines[1], height * WEATHER_TEXT_SIZE, GlassView.REG);
             content = height * 1.35f + temp + Math.max(condition, detail);
         }
         RectF next = slots.get(capsule.getVisibility() == View.VISIBLE ? capsule : clock);
         float available = next.left - lp.leftMargin - 24 * s;
         int limit = Math.max(1, (int) available);
-        int width = Math.min(limit, (int) Math.ceil(content + height * WEATHER_RIGHT_PADDING));
+        int width = Math.min(limit, (int) Math.ceil(Math.max(height * 6.95f, content + height * WEATHER_RIGHT_PADDING)));      // 6.95h: даже без города виджет не огрызок
         if (lp.width == width) return;
         lp.width = width;
         weatherPill.setLayoutParams(lp);
@@ -2120,11 +2248,11 @@ public class MainActivity extends Activity {
         v.text(c, t, x, hh / 2f - weatherTextBounds.exactCenterY(), tempSize, main, 2, Paint.Align.LEFT, 0);
         float x2 = x + v.tp.measureText(t) + hh * 0.25f, mw = w - x2 - hh * WEATHER_RIGHT_PADDING;
         if (mw <= 0) return;
-        String heading = weatherHeading(p);
-        float textWidth = Math.max(measureWeatherText(v.tp, heading, hh * WEATHER_TEXT_SIZE, GlassView.REG),
-                measureWeatherText(v.tp, weatherCity(), hh * WEATHER_TEXT_SIZE, GlassView.REG));
+        String[] lines = weatherLines(p);
+        float textWidth = Math.max(measureWeatherText(v.tp, lines[0], hh * WEATHER_TEXT_SIZE, GlassView.REG),
+                measureWeatherText(v.tp, lines[1], hh * WEATHER_TEXT_SIZE, GlassView.REG));
         float textSize = WEATHER_TEXT_SIZE * Math.min(1f, Math.max(0.1f, mw - 1f) / Math.max(1f, textWidth));
-        twoLines(c, v, x2, heading, textSize,
-                dark ? main : 0xF2FFFFFF, weatherCity(), textSize, sub, mw);
+        twoLines(c, v, x2, lines[0], textSize,
+                dark ? main : 0xF2FFFFFF, lines[1], textSize, sub, mw);
     }
 }

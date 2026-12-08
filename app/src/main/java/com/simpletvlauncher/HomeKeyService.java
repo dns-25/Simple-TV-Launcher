@@ -28,6 +28,13 @@ public class HomeKeyService extends AccessibilityService {
     private static final long POLL_MS = 500;            // как часто проверяем, что сверху лаунчер
     private static final long MAX_MS = 30000;           // предохранитель
 
+    private static HomeKeyService self;
+
+    /** Выключить экран (сон устройства) — служба умеет это с Android 9. */
+    static void lock() {
+        if (self != null && android.os.Build.VERSION.SDK_INT >= 28) self.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+    }
+
     private final Handler h = new Handler(Looper.getMainLooper());
     private String fg = "";
     private boolean bootRun, polling;
@@ -80,6 +87,7 @@ public class HomeKeyService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
+        self = this;
         try {
             Prefs prefs = new Prefs(this);
             updateKeyFilter();
@@ -107,6 +115,7 @@ public class HomeKeyService extends AccessibilityService {
     }
 
     @Override public boolean onUnbind(Intent i) {
+        self = null;
         h.removeCallbacksAndMessages(null);
         try { if (prefL != null) new Prefs(this).raw().unregisterOnSharedPreferenceChangeListener(prefL); } catch (Throwable ignored) {}
         try { if (wakeRx != null) unregisterReceiver(wakeRx); } catch (Throwable ignored) {}

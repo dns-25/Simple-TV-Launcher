@@ -29,7 +29,7 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * Резервная копия: один zip-файл в папке «Загрузки» с настройками (prefs.json: порядок и скрытые плитки, обои-режим,
- * город, провайдеры и т. д.) и файлами фона (картинка/видео), если они заданы.
+ * город, провайдеры и т. д.), файлами фона (картинка/видео) и своими значками приложений, если они заданы.
  */
 public final class Backup {
     private Backup() {}
@@ -107,7 +107,7 @@ public final class Backup {
         return fallback;
     }
 
-    private static final String[] BG_NAMES = {"градиент", "картинка", "видеофайл", "сплошной цвет"};
+    private static final String[] BG_NAMES = {"сплошной цвет", "картинка", "видеофайл", "сплошной цвет"};   // 0 — градиент прежних версий
 
     /** Читает копию и заполняет описание: тип фона и сетка. Если прочитать нельзя — помечает, что восстановить её не получится. */
     /** Описание копии, выбранной вручную через системный проводник. */
@@ -161,7 +161,7 @@ public final class Backup {
             it.bg = L.t("Фон: ") + bg;
             int tile = root.has("tileSize2") ? intOf(root, "tileSize2", 0) : Prefs.tileSizeFromOld(intOf(root, "tileSize", 0));
             tile = Math.max(0, Math.min(Prefs.TILE_NAMES.length - 1, tile));
-            int pin = Math.max(0, Math.min(2, intOf(root, "gridPin", 0)));
+            int pin = Math.max(0, Math.min(2, intOf(root, "gridPin", root.has("bg3") ? 1 : 0)));
             int al = intOf(root, "gridAlign", 0) == 1 ? 1 : 0;
             String anim = L.t(new String[]{"выкл", "простые", "tvOS"}[animOf(root)]);
             boolean showTitle = !root.has("showTitle") || root.getJSONObject("showTitle").optBoolean("v", true);
@@ -224,6 +224,14 @@ public final class Backup {
                 try (FileInputStream in = new FileInputStream(f)) { copy(in, z); }
                 z.closeEntry();
             }
+            z.putNextEntry(new ZipEntry("icons"));      // пометка: копия знает о своих значках, при восстановлении набор заменяется ею
+            z.closeEntry();
+            for (File f : AppIcons.all(c)) {
+                if (!AppIcons.isName(f.getName())) continue;
+                z.putNextEntry(new ZipEntry(f.getName()));
+                try (FileInputStream in = new FileInputStream(f)) { copy(in, z); }
+                z.closeEntry();
+            }
         }
         return bo.toByteArray();
     }
@@ -232,7 +240,8 @@ public final class Backup {
     public static void restore(Context c, Uri uri) throws Exception {
         JSONObject root = null;
         File jpg = new File(c.getFilesDir(), "bg.jpg.new"), mp4 = new File(c.getFilesDir(), "bg.mp4.new");
-        boolean gotJpg = false, gotMp4 = false;
+        boolean gotJpg = false, gotMp4 = false, hasIcons = false;
+        java.util.List<String> icons = new java.util.ArrayList<>();
         try (InputStream in = c.getContentResolver().openInputStream(uri); ZipInputStream z = new ZipInputStream(in)) {
             ZipEntry e;
             while ((e = z.getNextEntry()) != null) {
@@ -247,6 +256,11 @@ public final class Backup {
                 } else if (n.equals("bg.mp4")) {
                     try (FileOutputStream o = new FileOutputStream(mp4)) { copy(z, o); }
                     gotMp4 = true;
+                } else if (n.equals("icons")) {
+                    hasIcons = true;
+                } else if (AppIcons.isName(n)) {
+                    try (FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), n + ".new"))) { copy(z, o); }
+                    icons.add(n);
                 }
             }
         }
@@ -288,17 +302,24 @@ public final class Backup {
         if (gotJpg) { bj.delete(); jpg.renameTo(bj); } else { bj.delete(); jpg.delete(); }
         if (gotMp4) { bv.delete(); mp4.renameTo(bv); } else { bv.delete(); mp4.delete(); }
         Bg.clearCache();
+        if (hasIcons) {      // в копиях прежних версий значков нет — тогда нынешние остаются
+            for (File f : AppIcons.all(c)) if (!f.getName().endsWith(".new")) f.delete();
+            for (String n : icons) new File(c.getFilesDir(), n + ".new").renameTo(new File(c.getFilesDir(), n));
+            AppIcons.version++;
+        }
     }
 
     /**
-     * Лаунчер как после новой установки: все настройки (и PIN-код) и свои копии фона удаляются. Резервные копии в
+     * Лаунчер как после новой установки: все настройки (и PIN-код), свои копии фона и значки удаляются. Резервные копии в
      * «Загрузках» и скачанные обои в общей памяти остаются.
      */
     static void factoryReset(Context c) {
-        // «srcInit»: без этой пометки обновлённая установка приняла бы пустые настройки за переход со старой версии
-        new Prefs(c).raw().edit().clear().putBoolean("srcInit", true).commit();
-        for (String n : new String[]{"bg.jpg", "bg.jpg.tmp", "bg.jpg.new", "bg.mp4", "bg.mp4.new", "bg.tmp", "bgv.png", "bgvd.png"})
+        // «srcInit» и «bg3»: без этих пометок пустые настройки сочлись бы переходом со старой версии
+        new Prefs(c).raw().edit().clear().putBoolean("srcInit", true).putBoolean("bg3", true).commit();
+        for (String n : new String[]{"bg.jpg", "bg.jpg.tmp", "bg.jpg.new", "bg.mp4", "bg.mp4.new", "bg.tmp", "bgv.png", "bgvd.png", "sv.jpg", "sv.mp4"})
             new File(c.getFilesDir(), n).delete();
+        for (File f : AppIcons.all(c)) f.delete();
+        AppIcons.version++;
         Bg.clearCache();
         new Prefs(c);       // начальные значения — и в настройках, и в UI
         L.init(c);

@@ -54,7 +54,7 @@ final class Inputs {
                     // номер порта: из названия порта (у входа устройства — из названия его родителя), иначе из идентификатора (…/HW5)
                     String base = i.getParentId() != null && labelById.get(i.getParentId()) != null && !labelById.get(i.getParentId()).isEmpty()
                             ? labelById.get(i.getParentId()) : lb;
-                    int num = hdmi ? hdmiNumber(i, lb, labelById.get(i.getParentId()), base) : portNumber(base, i.getId());
+                    int num = hdmi ? hdmiNumber(i, lb, labelById.get(i.getParentId())) : portNumber(base, i.getId());
                     if (hdmi && num != 1000) lb = "HDMI " + num;        // названия, заданные в самом ТВ («Xbox», «Приставка»…), не используем
                     inputLabel.put(i.getId(), lb);
                     inputOrder.put(i.getId(), num);
@@ -88,7 +88,7 @@ final class Inputs {
     }
 
     /** Номер порта HDMI без оглядки на имена, которые пользователь дал входам в ТВ: «HDMI N» в названии → номер порта из системы → число в идентификаторе. */
-    private static int hdmiNumber(android.media.tv.TvInputInfo in, String own, String parent, String base) {
+    private static int hdmiNumber(android.media.tv.TvInputInfo in, String own, String parent) {
         java.util.regex.Pattern pt = java.util.regex.Pattern.compile("^HDMI\\s*(\\d+)$", java.util.regex.Pattern.CASE_INSENSITIVE);
         for (String s : new String[]{own, parent}) {
             if (s == null) continue;

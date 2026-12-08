@@ -69,7 +69,7 @@ public final class Bg {
         });
     }
 
-    private static Bitmap build(File f, int level) {
+    static Bitmap build(File f, int level) {
         Bitmap src = BitmapFactory.decodeFile(f.getAbsolutePath());
         if (src == null) return null;
         if (level <= 0) return src;
@@ -115,8 +115,17 @@ public final class Bg {
     public static File videoFile(Context c) { return new File(c.getFilesDir(), "bg.mp4"); }
     public static boolean hasVideo(Context c) { return videoFile(c).exists(); }
 
+    /** Свой файл заставки. */
+    static File saverFile(Context c, boolean video) { return new File(c.getFilesDir(), video ? "sv.mp4" : "sv.jpg"); }
+
+    static boolean setSaver(Context c, Uri uri, boolean video) {
+        return video ? copyVideo(c, uri, saverFile(c, true)) : saveImage(c, uri, saverFile(c, false));
+    }
+
+    public static boolean setVideo(Context ctx, Uri uri) { return copyVideo(ctx, uri, videoFile(ctx.getApplicationContext())); }
+
     /** Копирует выбранный видеофайл во внутреннюю память (доступ по ссылке пропал бы после перезапуска). */
-    public static boolean setVideo(Context ctx, Uri uri) {
+    private static boolean copyVideo(Context ctx, Uri uri, File dst) {
         try {
             Context c = ctx.getApplicationContext();
             File tmp = new File(c.getFilesDir(), "bg.tmp");
@@ -127,7 +136,6 @@ public final class Bg {
                 int n;
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             }
-            File dst = videoFile(c);
             dst.delete();
             return tmp.renameTo(dst);
         } catch (Throwable t) {
@@ -154,14 +162,20 @@ public final class Bg {
         return c.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
-    /** Номера всех картинок папки (MediaStore _ID). */
+    /** Картинка меньше Full HD (значок, миниатюра). Неизвестный размер маленьким не считается. */
+    static boolean small(int w, int h) { return w > 0 && h > 0 && (w < 1920 || h < 1080); }
+
+    /** Номера картинок папки (MediaStore _ID); маленькие пропускаются, если без них остаётся из чего выбирать. */
     private static java.util.List<Long> folderIds(Context c, String bucket) {
-        java.util.List<Long> ids = new java.util.ArrayList<>();
-        try (android.database.Cursor q = c.getContentResolver().query(imagesUri(), new String[]{android.provider.MediaStore.MediaColumns._ID},
+        java.util.List<Long> ids = new java.util.ArrayList<>(), big = new java.util.ArrayList<>();
+        try (android.database.Cursor q = c.getContentResolver().query(imagesUri(), new String[]{android.provider.MediaStore.MediaColumns._ID, "width", "height"},
                 android.provider.MediaStore.MediaColumns.BUCKET_ID + "=?", new String[]{bucket}, android.provider.MediaStore.MediaColumns._ID)) {
-            while (q != null && q.moveToNext()) ids.add(q.getLong(0));
+            while (q != null && q.moveToNext()) {
+                ids.add(q.getLong(0));
+                if (!small(q.getInt(1), q.getInt(2))) big.add(q.getLong(0));
+            }
         } catch (Throwable ignored) {}
-        return ids;
+        return new Prefs(c).hiResOnly() && big.size() >= 2 ? big : ids;
     }
 
     private static java.util.Set<Long> parseIds(String s) {
@@ -176,9 +190,9 @@ public final class Bg {
         return b.toString();
     }
 
-    /** Картинка становится обоем: уменьшается до 1920 и записывается в bg.jpg (через временный файл, чтобы не отдать недописанный). */
-    static boolean applyUri(Context c, Uri u) {
-        File tmp = new File(c.getFilesDir(), "bg.jpg.tmp"), dst = file(c);
+    /** Картинка становится обоями (фона или заставки): уменьшается до 1920 и записывается через временный файл, чтобы не отдать недописанный. */
+    static boolean applyUri(Context c, Uri u, Prefs pr) {
+        File dst = pr.saverScope() ? saverFile(c, false) : file(c), tmp = new File(dst.getPath() + ".tmp");
         if (!saveImage(c, u, tmp)) { tmp.delete(); return false; }
         dst.delete();
         boolean ok = tmp.renameTo(dst);
@@ -216,7 +230,7 @@ public final class Bg {
         while (!ok && !cand.isEmpty()) {
             long id = cand.remove(rnd.nextInt(cand.size()));
             seen.add(id);
-            ok = applyUri(c, android.content.ContentUris.withAppendedId(imagesUri(), id));     // файл не читается — берём другой
+            ok = applyUri(c, android.content.ContentUris.withAppendedId(imagesUri(), id), pr);     // файл не читается — берём другой
             if (ok) pr.setWpCur(id);
         }
         pr.setWpSeen(joinIds(seen));

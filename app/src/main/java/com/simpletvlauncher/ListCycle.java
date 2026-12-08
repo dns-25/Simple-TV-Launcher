@@ -37,13 +37,15 @@ final class ListCycle {
         }
         boolean up = k == KeyEvent.KEYCODE_DPAD_UP;
         if (line < 0 || lines.size() < 2 || line != (up ? 0 : lines.size() - 1)) return false;
-        ScrollView sv = col.getParent() instanceof ScrollView ? (ScrollView) col.getParent() : null;
+        android.view.ViewParent box = col.getParent();
+        if (!(box instanceof ScrollView) && box != null) box = box.getParent();      // список внутри страницы с заголовком
+        ScrollView sv = box instanceof ScrollView ? (ScrollView) box : null;
         if (up && textAbove && sv != null && sv.getScrollY() > 0) return false;
         List<View> to = lines.get(up ? lines.size() - 1 : 0);
         to.get(Math.min(column, to.size() - 1)).requestFocus();
         // на краю список докручивается до конца: вместе с крайней строкой видны подписи и отступы возле неё
         if (sv != null) {
-            if (up) sv.scrollTo(0, col.getHeight());       // ScrollView сам ограничивает значение концом списка
+            if (up) sv.scrollTo(0, sv.getChildAt(0).getHeight());       // ScrollView сам ограничивает значение концом списка
             else if (!textAbove) sv.scrollTo(0, 0);
         }
         col.playSoundEffect(up ? SoundEffectConstants.NAVIGATION_UP : SoundEffectConstants.NAVIGATION_DOWN);

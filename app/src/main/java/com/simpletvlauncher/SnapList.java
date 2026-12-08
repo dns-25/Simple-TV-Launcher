@@ -27,6 +27,15 @@ final class SnapList extends FrameLayout {
     private float downY, lastY;
     private boolean dragging;
 
+    private boolean even;       // список настроек: одинаковые отступы при любой прокрутке
+
+    /** Для списка настроек: первая строка стоит там же, где верхняя после прокрутки. Высоту строк список не меняет. */
+    void wholeRows() {
+        even = true;
+        col.setPadding(0, margin, 0, 0);
+        col.setClipToPadding(false);            // иначе увеличенная выбранная строка срезается по бокам
+    }
+
     SnapList(Context c, LinearLayout col) {
         super(c);
         this.col = col;
@@ -70,15 +79,16 @@ final class SnapList extends FrameLayout {
         View below = rows.get(Math.min(last, idx + a));
         while (first < idx && below.getBottom() > start(rows.get(first)) + h) first++;
         // строк стало меньше — не оставляем пустое место внизу
-        while (first > 0 && col.getHeight() - start(rows.get(first - 1)) <= h) first--;
+        int end = even ? rows.get(last).getBottom() : col.getHeight();
+        while (first > 0 && end - start(rows.get(first - 1)) <= h) first--;
         // у самого первого ряда — самое начало; дальше список не подрезаем под высоту содержимого, иначе верхняя строка вышла бы наполовину
         tgt = first == 0 ? 0 : start(rows.get(first));
         scrollTo(0, tgt);
     }
 
     @Override protected void onMeasure(int ws, int hs) {
-        int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs);
-        setMeasuredDimension(w, h);
+        int w = MeasureSpec.getSize(ws);
+        setMeasuredDimension(w, MeasureSpec.getSize(hs));
         col.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
     }
 

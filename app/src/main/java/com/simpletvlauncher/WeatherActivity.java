@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Отдельный экран погоды в том же стеклянном стиле. Данные — Gismeteo API v3. */
-public class WeatherActivity extends Activity {
+public class WeatherActivity extends ScreenActivity {
     private Prefs prefs;
     private float s;
     private FrameLayout root, content;
@@ -29,7 +29,7 @@ public class WeatherActivity extends Activity {
         s = UI.scale(this);
 
         root = new FrameLayout(this);
-        root.addView(bgView = new BgView(this, prefs.settingsAccent()), new FrameLayout.LayoutParams(-1, -1));
+        root.addView(bgView = new BgView(this, prefs.bgColor()), new FrameLayout.LayoutParams(-1, -1));
         content = new FrameLayout(this);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
@@ -42,7 +42,7 @@ public class WeatherActivity extends Activity {
         btnSettings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class).putExtra("weather", true)));
         put(root, btnSettings, (1920 - 96 - 330), 48, 330, 80);
         btnRefresh = button(L.t("Обновить"), Icons.REFRESH);
-        btnRefresh.setOnClickListener(v -> load(true));
+        btnRefresh.setOnClickListener(v -> load());
         put(root, btnRefresh, (1920 - 96 - 330 - 20 - 330), 48, 330, 80);
         setContentView(root);
         LiquidGlass.watch(getWindow());
@@ -69,7 +69,7 @@ public class WeatherActivity extends Activity {
         }
         if (data != null) show(data);
         else showMessage(L.t("Загрузка…"), L.t("Запрашиваю прогноз: ") + prefs.providerName());
-        if (data == null || System.currentTimeMillis() - data.fetched > 10 * 60 * 1000L) load(false);
+        if (data == null || System.currentTimeMillis() - data.fetched > 10 * 60 * 1000L) load();
     }
 
     private GlassView button(String label, int icon) {
@@ -98,7 +98,7 @@ public class WeatherActivity extends Activity {
     }
 
     // ---------------------------------------------------------------- загрузка
-    private void load(final boolean userAction) {
+    private void load() {
         if (loading) return;
         loading = true;
         subTv.setText(L.t("Обновление…"));
