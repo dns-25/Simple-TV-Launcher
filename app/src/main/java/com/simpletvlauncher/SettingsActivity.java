@@ -423,8 +423,7 @@ public class SettingsActivity extends ScreenActivity {
     }
 
     private void buildBackup() {
-        row(L.t("Создать резервную копию"), () -> L.t("в «Загрузки»"), this::doBackup);
-        row(L.t("Открыть с помощью…"), () -> "", this::doBackupWithApp);
+        row(L.t("Создать резервную копию"), () -> L.t("в «Загрузки»"), this::askBackupLocation);
         row(L.t("Восстановить из копии"), () -> "", this::askRestore);
         row(L.t("Сбросить настройки лаунчера до заводских"), () -> "", this::askFactoryReset);
     }
@@ -630,8 +629,32 @@ public class SettingsActivity extends ScreenActivity {
         catch (Exception e) { toast(L.t("Не удалось сохранить: ") + e.getMessage()); }
     }
 
+    private void askBackupLocation() {
+        String[] options = {L.t("Сохранить в «Загрузки»"), L.t("Выбрать папку для сохранения…")};
+        GlassDialog.menu(this, L.t("Создать резервную копию"), options, index -> {
+            if (index == 0) doBackup();
+            else askBackupSaveMethod();
+        }).show();
+    }
+
+    private void askBackupSaveMethod() {
+        String[] options = {L.t("Системный выбор файла…"), L.t("Открыть с помощью…")};
+        GlassDialog.menu(this, L.t("Выберите способ сохранения"), options, index -> {
+            if (index == 0) doBackupWithSystemPicker();
+            else doBackupWithApp();
+        }).show();
+    }
+
     private static final int REQ_BACKUP_DESTINATION = 74;
     private String pendingBackupName;
+
+    private void doBackupWithSystemPicker() {
+        String mimeType = "application/zip";
+        String name = Backup.suggestedName();
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mimeType).putExtra(Intent.EXTRA_TITLE, name);
+        launchBackupDestination(intent, name);
+    }
 
     private void doBackupWithApp() {
         final String mimeType = "application/zip";
@@ -644,14 +667,18 @@ public class SettingsActivity extends ScreenActivity {
         for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
         GlassDialog.menu(this, L.t("Открыть с помощью"), labels, index -> {
             String name = Backup.suggestedName();
-            pendingBackupName = name;
-            try {
-                startActivityForResult(FilePickerApps.createIntent(apps.get(index), mimeType, name), REQ_BACKUP_DESTINATION);
-            } catch (android.content.ActivityNotFoundException | SecurityException e) {
-                pendingBackupName = null;
-                toast(L.t("Системный проводник недоступен"));
-            }
+            launchBackupDestination(FilePickerApps.createIntent(apps.get(index), mimeType, name), name);
         }).show();
+    }
+
+    private void launchBackupDestination(Intent intent, String name) {
+        pendingBackupName = name;
+        try {
+            startActivityForResult(intent, REQ_BACKUP_DESTINATION);
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            pendingBackupName = null;
+            toast(L.t("Системный проводник недоступен"));
+        }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
