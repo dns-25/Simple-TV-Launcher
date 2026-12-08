@@ -154,8 +154,10 @@ public class WeatherActivity extends Activity {
     private void show(final Weather.Data d) {
         content.removeAllViews();
         titleTv.setText(d.city == null || d.city.isEmpty() ? L.t("Погода") : d.city);
+        String source = prefs.providerName();
+        if (prefs.wProvider() == 3) source += " · open-meteo.com (CC BY 4.0)";
         subTv.setText(L.t("Обновлено в ") + new java.text.SimpleDateFormat(prefs.clock12() ? "h:mm a" : "HH:mm", prefs.clock12() ? java.util.Locale.US : java.util.Locale.getDefault()).format(new java.util.Date(d.fetched))
-                + "  ·  " + prefs.providerName());
+                + "  ·  " + source);
 
         final Weather.Pt cur = d.cur;
         // --- текущая погода

@@ -984,6 +984,16 @@ public class SettingsActivity extends Activity {
     }
 
     private void askCity() {
+        GlassDialog.menu(this, L.t("Город"), new String[]{
+                L.t("Найти город вручную"),
+                L.t("Определить автоматически по публичному IP (примерно)")
+        }, i -> {
+            if (i == 0) askCityManually();
+            else locateCityByPublicIp();
+        }).show();
+    }
+
+    private void askCityManually() {
         GlassDialog.input(this, L.t("Найти город"), L.t("Например: Казань"), prefs.city(), q -> {
             final String query = q.trim();
             if (query.isEmpty()) return;
@@ -1010,6 +1020,20 @@ public class SettingsActivity extends Activity {
                 @Override public void fail(String m) { toast(m); }
             });
         }).show();
+    }
+
+    private void locateCityByPublicIp() {
+        toast(L.t("Определяю регион по публичному IP…"));
+        Weather.locateByPublicIp(new Weather.Callback<Weather.Place>() {
+            @Override public void ok(Weather.Place place) {
+                prefs.setLocation(place.title(), place.lat, place.lon);
+                prefs.clearWeather();
+                refresh();
+                toast(L.t("Регион по IP: ") + place.title());
+                refreshWeather();
+            }
+            @Override public void fail(String message) { toast(message); }
+        });
     }
 
     private void refreshWeather() {
