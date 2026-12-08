@@ -877,13 +877,13 @@ public class MainActivity extends Activity {
         dateTv = UI.style(new OutlineText(this), "", 23 * s * ck, 0xA6FFFFFF, GlassView.REG, true);
         dateTv.fine();
         dateTv.setLetterSpacing(0.12f);
-        dateTv.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        dateTv.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         place(dateTv, W - mx - 900 * s, (88 + 52 * ck) * s, 900 * s, 36 * s * ck);
 
         lunarTv = UI.style(new OutlineText(this), "", 19 * s * ck, 0xA6FFFFFF, GlassView.REG, true);
         lunarTv.fine();
         lunarTv.setLetterSpacing(0.10f);
-        lunarTv.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        lunarTv.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         place(lunarTv, W - mx - 900 * s, (88 + 90 * ck) * s, 900 * s, 36 * s * ck);
 
         // капсула с кнопками слева от часов
@@ -1912,6 +1912,27 @@ public class MainActivity extends Activity {
         String ds = new SimpleDateFormat(L.en() ? "EEEE, MMMM d" : "EEEE, d MMMM", L.locale()).format(d);
         dateTv.setText(ds.toUpperCase(L.locale()));
         lunarTv.setText(LunarCalendar.format(d));
+        alignDateLines();
+    }
+
+    private void alignDateLines() {
+        float dateWidth = measuredTextWidth(dateTv);
+        float lunarWidth = measuredTextWidth(lunarTv);
+        float width = Math.max(dateWidth, lunarWidth) + 8 * s;
+        int viewWidth = Math.round(width);
+        int left = Math.round(W - mx - width);
+        for (OutlineText line : new OutlineText[]{dateTv, lunarTv}) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) line.getLayoutParams();
+            lp.width = viewWidth;
+            lp.leftMargin = left;
+            line.setLayoutParams(lp);
+        }
+    }
+
+    private float measuredTextWidth(OutlineText line) {
+        String text = line.getText().toString();
+        return line.getPaint().measureText(text)
+                + Math.max(0, text.length() - 1) * line.getLetterSpacing() * line.getTextSize();
     }
 
     private int fastPolls;
