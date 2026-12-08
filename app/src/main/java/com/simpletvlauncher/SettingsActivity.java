@@ -424,6 +424,7 @@ public class SettingsActivity extends ScreenActivity {
 
     private void buildBackup() {
         row(L.t("Создать резервную копию"), () -> L.t("в «Загрузки»"), this::doBackup);
+        row(L.t("Открыть с помощью…"), () -> "", this::doBackupWithApp);
         row(L.t("Восстановить из копии"), () -> "", this::askRestore);
         row(L.t("Сбросить настройки лаунчера до заводских"), () -> "", this::askFactoryReset);
     }
@@ -627,6 +628,51 @@ public class SettingsActivity extends ScreenActivity {
         }
         try { toast(L.t("Сохранено: ") + Backup.save(this)); }
         catch (Exception e) { toast(L.t("Не удалось сохранить: ") + e.getMessage()); }
+    }
+
+    private static final int REQ_BACKUP_DESTINATION = 74;
+    private String pendingBackupName;
+
+    private void doBackupWithApp() {
+        final String mimeType = "application/zip";
+        final List<FilePickerApps.App> apps = FilePickerApps.findForCreate(this, mimeType);
+        if (apps.isEmpty()) {
+            toast(L.t("Системный проводник недоступен"));
+            return;
+        }
+        String[] labels = new String[apps.size()];
+        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
+        GlassDialog.menu(this, L.t("Открыть с помощью"), labels, index -> {
+            String name = Backup.suggestedName();
+            pendingBackupName = name;
+            try {
+                startActivityForResult(FilePickerApps.createIntent(apps.get(index), mimeType, name), REQ_BACKUP_DESTINATION);
+            } catch (android.content.ActivityNotFoundException | SecurityException e) {
+                pendingBackupName = null;
+                toast(L.t("Системный проводник недоступен"));
+            }
+        }).show();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_BACKUP_DESTINATION) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            pendingBackupName = null;
+            return;
+        }
+        final String name = pendingBackupName == null ? Backup.suggestedName() : pendingBackupName;
+        pendingBackupName = null;
+        final android.net.Uri uri = data.getData();
+        Weather.IO.execute(() -> {
+            String error = null;
+            try { Backup.saveTo(this, uri); } catch (Exception e) { error = String.valueOf(e.getMessage()); }
+            final String result = error;
+            runOnUiThread(() -> {
+                if (result != null) toast(L.t("Не удалось сохранить: ") + result);
+                else toast(L.t("Сохранено: ") + name);
+            });
+        });
     }
 
     private void askRestore() { startActivity(new Intent(this, BackupPickerActivity.class)); }
