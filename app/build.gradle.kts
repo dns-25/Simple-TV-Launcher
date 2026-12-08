@@ -48,7 +48,7 @@ android {
 
     defaultConfig {
         applicationId = "com.simpletvlauncher"
-        minSdk = 24
+        minSdk = 21
         targetSdk = 34
         versionCode = 33
         versionName = "2.0"

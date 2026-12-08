@@ -32,7 +32,6 @@ public class BgPickerActivity extends ScreenActivity {
     private static final int REQ_PERM = 3, REQ_PICK = 4, COLS = 4, LIMIT = 60;
 
     private static class Img { Uri uri; String bucket, name; Bitmap thumb; boolean small; }
-
     private Prefs prefs;
     private float s;
     private LinearLayout col;
@@ -223,13 +222,15 @@ public class BgPickerActivity extends ScreenActivity {
             GlassView sys = button(head, L.t("Системный выбор файла…"), Icons.IMAGE);
             sys.setOnClickListener(v -> startActivityForResult(get, REQ_PICK));
         }
+        GlassView openWith = row(L.t("Открыть с помощью…"), Icons.IMAGE);
+        openWith.setOnClickListener(v -> chooseWithApp());
         final boolean big = icon == null && !video && prefs.hiResOnly();
         if (icon == null && !video) {
             GlassView hi = button(head, L.t("Только Full HD и крупнее") + ": " + L.t(big ? "Вкл" : "Выкл"), Icons.IMAGE);
             final int at = head.getChildCount() - 1;
             hi.setOnClickListener(v -> { prefs.setHiResOnly(!big); populate(); ((ViewGroup) col.getChildAt(0)).getChildAt(at).requestFocus(); });
         }
-        final int hdr = col.getChildCount();        // над картинками одна строка кнопок
+        final int hdr = col.getChildCount();        // строки настроек над картинками
         List<Img> shown = new ArrayList<>();
         for (Img i : all) if (!(big && i.small) && (bucket == null || bucket.equals(i.bucket))) { shown.add(i); if (shown.size() >= LIMIT) break; }
         if (shown.isEmpty()) {
@@ -328,6 +329,25 @@ public class BgPickerActivity extends ScreenActivity {
         GlassDialog.menu(this, L.t("Папка"), names.toArray(new String[0]), bucket == null ? 0 : names.indexOf(bucket), i -> {
             bucket = i == 0 ? null : names.get(i);
             populate();
+        }).show();
+    }
+
+    private void chooseWithApp() {
+        final String mimeType = video ? "video/*" : "image/*";
+        final List<FilePickerApps.App> handlers = FilePickerApps.find(this, mimeType);
+        if (handlers.isEmpty()) {
+            Toast.makeText(this, L.t("Не найдено приложение для выбора этого файла"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[handlers.size()];
+        for (int i = 0; i < handlers.size(); i++) labels[i] = handlers.get(i).label;
+        GlassDialog.menu(this, L.t("Открыть с помощью"), labels, index -> {
+            FilePickerApps.App handler = handlers.get(index);
+            try {
+                startActivityForResult(FilePickerApps.intent(handler, mimeType), REQ_PICK);
+            } catch (android.content.ActivityNotFoundException | SecurityException e) {
+                Toast.makeText(this, L.t("Не удалось открыть приложение для выбора файла"), Toast.LENGTH_LONG).show();
+            }
         }).show();
     }
 
