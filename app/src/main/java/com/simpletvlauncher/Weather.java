@@ -58,7 +58,8 @@ public final class Weather {
                     try {
                         r = prov == 0 ? WeatherProviders.metNo(lat, lon)
                                 : prov == 1 ? WeatherProviders.sevenTimer(lat, lon)
-                                : WeatherProviders.brightSky(lat, lon);
+                                : prov == 2 ? WeatherProviders.brightSky(lat, lon)
+                                : WeatherProviders.openMeteo(lat, lon);
                     } catch (java.io.IOException io) {
                         throw new Exception(pr.providerName() + L.t(": нет связи с сервером. Выберите другой источник погоды в настройках"));
                     }
@@ -237,6 +238,43 @@ public final class Weather {
                 } catch (final Exception e) {
                     android.util.Log.w("GlassWeather", "city search failed", e);
                     UI.post(new Runnable() { @Override public void run() { cb.fail(L.t("Поиск города недоступен: ") + (e.getMessage() == null ? L.t("нет связи") : e.getMessage())); } });
+                }
+            }
+        });
+    }
+
+    public static void locateByPublicIp(final Callback<Place> cb) {
+        IO.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    JSONObject root = new JSONObject(WeatherProviders.http("https://ipapi.co/json/", null));
+                    if (root.optBoolean("error")) throw new Exception(root.optString("reason", "IP lookup failed"));
+                    Object latValue = root.opt("latitude"), lonValue = root.opt("longitude");
+                    if (!(latValue instanceof Number) || !(lonValue instanceof Number)) throw new Exception("Coordinates missing");
+                    double lat = ((Number) latValue).doubleValue(), lon = ((Number) lonValue).doubleValue();
+                    if (Double.isNaN(lat) || Double.isInfinite(lat) || lat < -90 || lat > 90
+                            || Double.isNaN(lon) || Double.isInfinite(lon) || lon < -180 || lon > 180)
+                        throw new Exception("Invalid coordinates");
+                    String city = root.optString("city", "").trim();
+                    String region = root.optString("region", "").trim();
+                    String country = root.optString("country_name", "").trim();
+                    if (city.isEmpty()) city = region.isEmpty() ? country : region;
+                    if (city.isEmpty()) throw new Exception("Location name missing");
+                    StringBuilder details = new StringBuilder();
+                    if (!region.isEmpty() && !region.equals(city)) details.append(region);
+                    if (!country.isEmpty() && !country.equals(city) && !country.equals(region)) {
+                        if (details.length() > 0) details.append(", ");
+                        details.append(country);
+                    }
+                    Place place = new Place();
+                    place.name = city;
+                    place.region = details.toString();
+                    place.lat = lat;
+                    place.lon = lon;
+                    UI.post(new Runnable() { @Override public void run() { cb.ok(place); } });
+                } catch (final Exception e) {
+                    android.util.Log.w("GlassWeather", "IP location lookup failed", e);
+                    UI.post(new Runnable() { @Override public void run() { cb.fail(L.t("Не удалось определить регион по публичному IP")); } });
                 }
             }
         });
