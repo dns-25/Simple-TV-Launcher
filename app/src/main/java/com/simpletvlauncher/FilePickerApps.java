@@ -28,9 +28,16 @@ final class FilePickerApps {
     private FilePickerApps() {}
 
     static List<App> find(Activity activity, String mimeType) {
+        return find(activity, mimeType, Intent.ACTION_GET_CONTENT, Intent.ACTION_OPEN_DOCUMENT);
+    }
+
+    static List<App> findForCreate(Activity activity, String mimeType) {
+        return find(activity, mimeType, Intent.ACTION_CREATE_DOCUMENT);
+    }
+
+    private static List<App> find(Activity activity, String mimeType, String... actions) {
         PackageManager pm = activity.getPackageManager();
         Map<String, App> byPackage = new LinkedHashMap<>();
-        String[] actions = {Intent.ACTION_GET_CONTENT, Intent.ACTION_OPEN_DOCUMENT};
         for (String action : actions) {
             Intent intent = fileIntent(action, mimeType);
             for (ResolveInfo info : pm.queryIntentActivities(intent, 0)) {
@@ -49,6 +56,10 @@ final class FilePickerApps {
 
     static Intent intent(App app, String mimeType) {
         return fileIntent(app.action, mimeType).setPackage(app.packageName);
+    }
+
+    static Intent createIntent(App app, String mimeType, String fileName) {
+        return fileIntent(app.action, mimeType).setPackage(app.packageName).putExtra(Intent.EXTRA_TITLE, fileName);
     }
 
     private static Intent fileIntent(String action, String mimeType) {
