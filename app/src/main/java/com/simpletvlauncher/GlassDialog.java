@@ -31,6 +31,36 @@ public class GlassDialog extends Dialog {
     private int focusMode;
     private android.content.DialogInterface.OnDismissListener inlineDismiss;
     private Backdrop backdrop;
+    private Context owner;
+    private View panelView;
+    private boolean unseen;     // идёт новый снимок экрана: само окно и окна над ним в него не попадают
+
+    /** Открытые окна в порядке появления. */
+    private static final java.util.ArrayList<GlassDialog> OPEN = new java.util.ArrayList<>();
+
+    /** Фон экрана сменился: открытые поверх него окна сразу берут новые цвета. */
+    static void wallpaperChanged(Context c) {
+        if (!(c instanceof android.app.Activity)) return;
+        java.util.ArrayList<GlassDialog> mine = new java.util.ArrayList<>();
+        for (GlassDialog d : OPEN) if (d.owner == c) mine.add(d);
+        for (int i = 0; i < mine.size(); i++) {     // снизу вверх: верхнему окну в снимке нужно уже обновлённое нижнее
+            GlassDialog d = mine.get(i);
+            if (d.backdrop != null) {
+                for (int j = i; j < mine.size(); j++) mine.get(j).unseen = true;
+                d.backdrop.retake((android.app.Activity) c);
+                for (int j = i; j < mine.size(); j++) mine.get(j).unseen = false;
+            }
+            repaint(d.panelView);
+        }
+    }
+
+    private static void repaint(View v) {
+        v.invalidate();
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) repaint(g.getChildAt(i));
+        }
+    }
 
     private void bindBackdrop(View v) {
         if (v instanceof GlassView) { ((GlassView) v).backdrop = backdrop; v.invalidate(); }
@@ -54,6 +84,9 @@ public class GlassDialog extends Dialog {
         ViewGroup.LayoutParams size = panel.getLayoutParams();
         content.removeView(panel);
         android.widget.FrameLayout overlay = new android.widget.FrameLayout(activity) {
+            @Override protected void dispatchDraw(android.graphics.Canvas cv) {
+                if (!unseen) super.dispatchDraw(cv);
+            }
             @Override public boolean dispatchKeyEvent(KeyEvent e) {
                 // Back централизован в MainActivity: оба маршрута закрывают только верхний слой.
                 if (ListCycle.key(list, e, listHasText)) return true;
@@ -115,10 +148,24 @@ public class GlassDialog extends Dialog {
     /** Список пунктов или кнопок окна (для циклической прокрутки); у ввода текста и PIN-кода его нет. */
     private LinearLayout list;
     private boolean listHasText;
-    private TextView menuMessage;
+    private TextView menuMessage, titleView;
 
-    /** Сервисный текст над списком: без рамки, нажатий и фокуса пульта. */
-    void setMenuMessage(String text) {
+    /** Отступ надписи от края кнопки высотой 80 (см. GlassView): с ним же начинаются заголовок и пояснения. */
+    private static final int INSET = 24;
+
+    /** Где начинается надпись в выбранной кнопке: с анимациями она растёт на 14 и сдвигается влево на столько же. */
+    private static int textStart(float s) { return Math.round((UI.anim != Prefs.ANIM_NONE ? INSET - 14 : INSET) * s); }
+
+    /** Заголовок начинается на одной линии с надписью выбранной кнопки; side — поле под её увеличение. */
+    private void alignTitle(int side) { titleView.setPadding(side + textStart(UI.scale(getContext())), 0, side, 0); }
+
+    /** Заголовок правее на extra: когда выбранная кнопка начинается узким значком (пульт), он ровняется по самому рисунку. */
+    void nudgeTitle(int extra) {
+        titleView.setPadding(titleView.getPaddingLeft() + Math.round(extra * UI.scale(getContext())), 0, titleView.getPaddingRight(), 0);
+    }
+
+    /** Сервисный текст над списком или под ним: без рамки, нажатий и фокуса пульта. */
+    void setMenuMessage(String text, boolean below) {
         if (menuMessage == null) {
             float s = UI.scale(getContext());
             menuMessage = UI.text(getContext(), "", 27 * s, 0xBBFFFFFF, GlassView.REG);
@@ -126,21 +173,65 @@ public class GlassDialog extends Dialog {
             menuMessage.setMaxLines(2);
             menuMessage.setFocusable(false);
             menuMessage.setClickable(false);
-            menuMessage.setPadding(Math.round(16 * s), Math.round(8 * s), Math.round(16 * s), Math.round(18 * s));
             LinearLayout holder = (LinearLayout) list.getParent().getParent();
             holder.setOrientation(LinearLayout.VERTICAL);
             holder.addView(menuMessage, 0, new LinearLayout.LayoutParams(-1, -2));
         }
+        LinearLayout holder = (LinearLayout) menuMessage.getParent();
+        if ((holder.indexOfChild(menuMessage) > 0) != below) {
+            holder.removeView(menuMessage);
+            holder.addView(menuMessage, below ? holder.getChildCount() : 0);
+        }
+        // под списком: от кнопки до надписи столько же, сколько от надписи до края окна (10 + 30 = 8 + 32)
+        float k = UI.scale(getContext());
+        int side = Math.round((UI.anim != Prefs.ANIM_NONE ? 16 : 0) * k) + textStart(k);
+        menuMessage.setPadding(side, Math.round((below ? 30 : 8) * k), side, Math.round((below ? 8 : 18) * k));
+        menuMessage.setGravity(below ? Gravity.CENTER_HORIZONTAL : Gravity.LEFT);
         if (!android.text.TextUtils.equals(menuMessage.getText(), text)) menuMessage.setText(text);
         int visibility = text == null || text.isEmpty() ? View.GONE : View.VISIBLE;
         if (menuMessage.getVisibility() != visibility) menuMessage.setVisibility(visibility);
     }
 
-    /** Обновляем живой список Bluetooth без закрытия окна и потери фокуса. */
-    void updateMenuIcons(String[] items, int[] icons, OnPick cb) {
-        updateMenuIcons(items, icons, null, cb);
+    private View busy;
+
+    /** Идёт поиск: под списком по центру бегут пять точек. */
+    void setMenuBusy(boolean on) {
+        if (busy == null) {
+            if (!on) return;
+            busy = new Dots(getContext());
+            ((LinearLayout) list.getParent().getParent()).setOrientation(LinearLayout.VERTICAL);
+            // та же высота и те же отступы, что у надписи под списком: точки стоят на уровне «Устройства не найдены»
+            float k = UI.scale(getContext());
+            TextView probe = UI.text(getContext(), "0", 27 * k, 0, GlassView.REG);
+            probe.setPadding(0, Math.round(30 * k), 0, Math.round(8 * k));
+            probe.measure(0, 0);
+            busy.setPadding(0, probe.getPaddingTop(), 0, probe.getPaddingBottom());
+            ((LinearLayout) list.getParent().getParent()).addView(busy, new LinearLayout.LayoutParams(-1, probe.getMeasuredHeight()));
+        }
+        int visibility = on ? View.VISIBLE : View.GONE;
+        if (busy.getVisibility() != visibility) busy.setVisibility(visibility);
     }
 
+    /** Пять точек, по которым слева направо идёт волна; перерисовывается только эта полоска. */
+    private static final class Dots extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        Dots(Context c) { super(c); }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float s = UI.scale(getContext()), t = android.os.SystemClock.uptimeMillis() % 900 / 900f;
+            for (int i = 0; i < 5; i++) {
+                float d = Math.abs(t * 7 - 1 - i);             // расстояние гребня волны от точки
+                float k = Math.max(0, 1 - d / 1.6f);
+                p.setColor(0xFFFFFFFF);
+                p.setAlpha(Math.round(80 + 175 * k));
+                c.drawCircle(getWidth() / 2f + (i - 2) * 34 * s, (getHeight() + getPaddingTop() - getPaddingBottom()) / 2f, (6 + 4 * k) * s, p);
+            }
+            postInvalidateOnAnimation();
+        }
+    }
+
+    /** Обновляем живой список Bluetooth без закрытия окна и потери фокуса. */
     void updateMenuIcons(String[] items, int[] icons, String[] keys, OnPick cb) {
         float s = UI.scale(getContext());
         int selected = list.indexOfChild(list.findFocus());
@@ -178,8 +269,69 @@ public class GlassDialog extends Dialog {
         }
     }
 
+    /** Длинный текст над кнопками в ряд (см. notes): его прокручивают «вверх» и «вниз». */
+    private ScrollView reading;
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        int key = e.getKeyCode();
+        if (reading != null && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN)
+                reading.smoothScrollBy(0, Math.round((key == KeyEvent.KEYCODE_DPAD_UP ? -160 : 160) * UI.scale(getContext())));
+            return true;
+        }
         return ListCycle.key(list, e, listHasText) || super.dispatchKeyEvent(e);
+    }
+
+    /**
+     * Текст любой длины и кнопки в ряд под ним. Окно растёт вместе с текстом, пока помещается на экране; дальше текст
+     * прокручивается, а кнопки остаются на месте. Затухающий край показывает, что есть продолжение.
+     */
+    static GlassDialog notes(Context c, String title, String text, String[] buttons, final OnPick cb) {
+        final float s = UI.scale(c);
+        int room = UI.anim != Prefs.ANIM_NONE ? Math.round(16 * s) : 0;
+        TextView tv = UI.text(c, text, 27 * s, 0xDDFFFFFF, GlassView.REG);
+        tv.setSingleLine(false);
+        tv.setMaxLines(Integer.MAX_VALUE);
+        tv.setEllipsize(null);
+        tv.setLineSpacing(0, 1.15f);
+        tv.setPadding(room + textStart(s), 0, room + textStart(s), 0);
+        final int max = Math.round(600 * s);
+        ScrollView sv = new ScrollView(c) {
+            @Override protected void onMeasure(int width, int height) {
+                super.onMeasure(width, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
+            }
+        };
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setVerticalFadingEdgeEnabled(true);
+        sv.setFadingEdgeLength(Math.round(60 * s));
+        sv.setFocusable(false);
+        sv.addView(tv);
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);      // обрезка детей не отключается: иначе текст выезжает под кнопки
+        col.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout line = new LinearLayout(c);
+        line.setClipChildren(false);
+        line.setClipToPadding(false);
+        line.setPadding(room, room / 2, room, room / 2);
+        final GlassDialog[] ref = new GlassDialog[1];
+        for (int i = 0; i < buttons.length; i++) {
+            final int idx = i;
+            GlassView r = row(c, buttons[i], s);
+            r.setOnClickListener(v -> { ref[0].dismiss(); cb.pick(idx); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.round(80 * s), 1f);
+            if (i > 0) lp.leftMargin = Math.round(32 * s);
+            line.addView(r, lp);
+        }
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
+        bl.topMargin = Math.round(18 * s);
+        col.addView(line, bl);
+        ref[0] = base(c, title, col, s, 1100);
+        ref[0].reading = sv;
+        ref[0].alignTitle(room);
+        View first = line.getChildAt(0);
+        ref[0].initialFocus = first;
+        ref[0].setOnShowListener(d -> first.requestFocus());
+        return ref[0];
     }
 
     private static GlassDialog base(Context c, String title, View body, float s, int widthRef) {
@@ -194,6 +346,14 @@ public class GlassDialog extends Dialog {
             @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
                 super.onLayout(changed, l, t, r, b);
                 if (changed) { d.bindBackdrop(body); invalidate(); }
+            }
+            @Override protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                OPEN.add(d);
+            }
+            @Override protected void onDetachedFromWindow() {
+                OPEN.remove(d);
+                super.onDetachedFromWindow();
             }
             @Override protected void onDraw(android.graphics.Canvas cv) {
                 float w = getWidth(), h = getHeight();
@@ -221,11 +381,17 @@ public class GlassDialog extends Dialog {
         panel.setOrientation(LinearLayout.VERTICAL);
         int pad = Math.round(32 * s);
         panel.setPadding(pad, pad, pad, pad);
-        TextView t = UI.text(c, title, 36 * s, 0xFFE6E0E9, GlassView.MED);
+        TextView t = UI.text(c, title, 36 * s, 0xFFFFFFFF, GlassView.MED);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(64 * s));
         tl.bottomMargin = Math.round(14 * s);
         panel.addView(t, tl);
         panel.addView(body);
+        d.titleView = t;
+        d.alignTitle(0);
+        d.owner = c;
+        d.panelView = panel;
+        // длинный заголовок вместе с отступом не обрезается: окно шире (отступ 24 и поля по бокам)
+        widthRef = Math.max(widthRef, Math.min(1500, (int) Math.ceil(t.getPaint().measureText(title) / s) + INSET + 40));
         d.setContentView(panel, new ViewGroup.LayoutParams(Math.round(widthRef * s) + 2 * pad, ViewGroup.LayoutParams.WRAP_CONTENT));
         Window w = d.getWindow();
         if (w != null) {
@@ -256,26 +422,27 @@ public class GlassDialog extends Dialog {
         return menu(c, title, items, null, defIdx, cb);
     }
 
-    /** Меню с цветными кружками слева (выбор цвета). */
-    public static GlassDialog menu(Context c, String title, String[] items, int[] swatches, final OnPick cb) {
-        return menu(c, title, items, swatches, 0, cb);
-    }
-
     /** Меню со значками слева (типы Icons.*), например источники сигнала. */
     public static GlassDialog menuIcons(Context c, String title, String[] items, int[] icons, final OnPick cb) {
-        return build(c, title, items, null, icons, 0, cb);
+        return build(c, title, items, null, icons, 0, false, cb);
     }
 
     /** То же, но с фокусом на выбранном сейчас пункте. */
     public static GlassDialog menuIcons(Context c, String title, String[] items, int[] icons, int defIdx, final OnPick cb) {
-        return build(c, title, items, null, icons, defIdx, cb);
+        return build(c, title, items, null, icons, defIdx, false, cb);
     }
 
+    /** Меню с цветными кружками слева (выбор цвета). */
     public static GlassDialog menu(Context c, String title, String[] items, int[] swatches, final int defIdx, final OnPick cb) {
-        return build(c, title, items, swatches, null, defIdx, cb);
+        return build(c, title, items, swatches, null, defIdx, false, cb);
     }
 
-    private static GlassDialog build(Context c, String title, String[] items, int[] swatches, int[] icons, final int defIdx, final OnPick cb) {
+    /** Все пункты сразу, без прокрутки: строки чуть ниже обычных, чтобы одиннадцать пунктов вошли на экран. */
+    static GlassDialog menuAll(Context c, String title, String[] items, final OnPick cb) {
+        return build(c, title, items, null, null, 0, true, cb);
+    }
+
+    private static GlassDialog build(Context c, String title, String[] items, int[] swatches, int[] icons, final int defIdx, boolean all, final OnPick cb) {
         final float s = UI.scale(c);
         final LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -283,6 +450,7 @@ public class GlassDialog extends Dialog {
         for (int i = 0; i < items.length; i++) {
             final int idx = i;
             GlassView r = row(c, items[i], s);
+            if (all) r.labelK = 0.40f;
             if (swatches != null) r.swatch = swatches[i];
             if (icons != null) r.icon = icons[i];
             r.setOnClickListener(new View.OnClickListener() {
@@ -291,23 +459,34 @@ public class GlassDialog extends Dialog {
                     cb.pick(idx);
                 }
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(80 * s));
-            lp.bottomMargin = Math.round(10 * s);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round((all ? 70 : 80) * s));
+            lp.bottomMargin = Math.round((all ? 8 : 10) * s);
             col.addView(r, lp);
         }
-        int room = UI.anim != Prefs.ANIM_NONE ? Math.round(16 * s) : 0;
+        int room = UI.anim != Prefs.ANIM_NONE ? Math.round(16 * s) : 0;     // меньше нельзя: увеличенная кнопка растёт на 14 с каждой стороны
         col.setPadding(room, room / 2, room, 0); col.setClipToPadding(false);
         // как в настройках: видны только целые строки, а пока в списке есть что дальше, за выбранной видно несколько следующих
         SnapList sv = new SnapList(c, col);
-        int pitch = Math.round(80 * s) + Math.round(10 * s);
+        int pitch = Math.round((all ? 70 : 80) * s) + Math.round((all ? 8 : 10) * s);
         int need = items.length * pitch + room / 2;
         // выбор цвета — окно во всю высоту списка (9 цветов помещаются на экране), остальные списки — до 8 строк.
         // К восьми строкам добавлен отступ над первой (у SnapList он есть и без отступа колонки) и 2 пикселя на округление
-        int maxH = swatches != null ? need : 8 * pitch - Math.round(10 * s) + Math.round(8 * s) + 2;
+        int maxH = all ? need + Math.round(8 * s) + 2 : swatches != null ? need : 8 * pitch - Math.round(10 * s) + Math.round(8 * s) + 2;
         LinearLayout holder = new LinearLayout(c);
-        holder.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.min(maxH, need)));
-        ref[0] = base(c, title, holder, s, Math.max(760, Math.min(1500, title.length() * 21)));     // длинный заголовок — шире окно
+        holder.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, all ? maxH : Math.min(maxH, need)));
+        int wide = title.length() * 21;
+        for (String item : items) wide = Math.max(wide, item.length() * 18);
+        ref[0] = base(c, title, holder, s, Math.max(760, Math.min(1500, wide)));     // длинный заголовок или пункт — шире окно
         ref[0].list = col;
+        ref[0].alignTitle(room);
+        if (all) {      // поля окна по бокам уже; ширина окна уменьшается на столько же, кнопки остаются прежней длины
+            View panel = (View) ref[0].titleView.getParent();
+            int less = Math.round(16 * s);
+            panel.setPadding(panel.getPaddingLeft() - less, panel.getPaddingTop(), panel.getPaddingRight() - less, panel.getPaddingBottom() - Math.round(12 * s));
+            ViewGroup.LayoutParams pl = panel.getLayoutParams();
+            pl.width -= 2 * less;
+            ref[0].getWindow().setLayout(pl.width, WindowManager.LayoutParams.WRAP_CONTENT);
+        }
         ref[0].initialFocus = col.getChildAt(Math.max(0, Math.min(defIdx, col.getChildCount() - 1)));
         // фокус сразу стоит на нужном пункте, а не «нигде», пока не нажмёшь вниз
         ref[0].setOnShowListener(new android.content.DialogInterface.OnShowListener() {
@@ -318,8 +497,109 @@ public class GlassDialog extends Dialog {
         });
         return ref[0];
     }
+    /** Окно своих значков: две картинки, под каждой «Сброс». Выбор: 0, 1 — картинка, 2, 3 — сброс под ней. */
+    static GlassDialog icons(Context c, String title, GlassView[] pics, boolean[] own, int focus, final OnPick cb) {
+        final float s = UI.scale(c);
+        LinearLayout line = new LinearLayout(c);
+        line.setClipChildren(false);
+        line.setGravity(Gravity.CENTER_HORIZONTAL);
+        final GlassDialog[] ref = new GlassDialog[1];
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            int w = Math.round((i == 0 ? 240 : 427) * s), h = Math.round(240 * s);
+            LinearLayout col = new LinearLayout(c);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setClipChildren(false);
+            TextView cap = UI.text(c, L.t(i == 0 ? "Квадратная 1:1" : "Баннер 16:9"), 27 * s, 0xBBFFFFFF, GlassView.REG);
+            cap.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(w, Math.round(50 * s));
+            cp.bottomMargin = Math.round(26 * s);
+            col.addView(cap, cp);
+            pics[i].radius = i == 0 ? h * 0.23f : 22 * s;
+            pics[i].focusScale = 1.06f;
+            pics[i].setId(View.generateViewId());
+            pics[i].setOnClickListener(v -> { ref[0].dismiss(); cb.pick(idx); });
+            col.addView(pics[i], new LinearLayout.LayoutParams(w, h));
+            GlassView reset = row(c, L.t("Сброс"), s);
+            reset.setOnClickListener(v -> { ref[0].dismiss(); cb.pick(idx + 2); });
+            if (!own[i]) {
+                reset.setEnabled(false);
+                reset.setFocusable(false);
+                reset.setAlpha(0.35f);
+            }
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(w, Math.round(80 * s));
+            rp.topMargin = Math.round(30 * s);
+            col.addView(reset, rp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, -2);
+            lp.leftMargin = lp.rightMargin = Math.round(24 * s);
+            lp.bottomMargin = Math.round(12 * s);
+            line.addView(col, lp);
+        }
+        ref[0] = base(c, title, line, s, 763);       // ровно две картинки с полями по 24
+        ref[0].alignTitle(Math.round(24 * s));
+        ref[0].initialFocus = pics[focus];
+        ref[0].setOnShowListener(d -> pics[focus].requestFocus());
+        return ref[0];
+    }
+
+    /** Выбор места на экране: прямоугольник-«телевизор», в нём девять мест. Номера — как в Prefs.SV_POS_NAMES. */
+    static GlassDialog positions(Context c, String title, int cur, final OnPick cb) {
+        final float s = UI.scale(c);
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setClipChildren(false);
+        LinearLayout screen = new LinearLayout(c);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        screen.setClipChildren(false);
+        GradientDrawable frame = new GradientDrawable();
+        frame.setColor(0x33000000);
+        frame.setStroke(Math.max(2, Math.round(3 * s)), 0x99FFFFFF);
+        frame.setCornerRadius(24 * s);
+        screen.setBackground(frame);
+        int pad = Math.round(14 * s);
+        screen.setPadding(pad, pad, pad, pad);
+        final TextView name = UI.text(c, "", 28 * s, 0xE6FFFFFF, GlassView.REG);
+        name.setGravity(Gravity.CENTER);
+        final GlassDialog[] ref = new GlassDialog[1];
+        final View[] first = new View[1];
+        int[][] grid = {{3, 1, 4}, {7, 0, 8}, {5, 2, 6}};
+        for (int r = 0; r < 3; r++) {
+            LinearLayout line = new LinearLayout(c);
+            line.setClipChildren(false);
+            for (int k = 0; k < 3; k++) {
+                final int pos = grid[r][k];
+                KeyCell cell = new KeyCell(c, pos == cur ? "12:00 ✓" : "12:00", false);
+                cell.setAlpha(1f);
+                cell.setOnClickListener(v -> { ref[0].dismiss(); cb.pick(pos); });
+                cell.setOnFocusChangeListener((v, has) -> { if (has) name.setText(L.t(Prefs.SV_POS_NAMES[pos])); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.round(210 * s), Math.round(104 * s));
+                // крайние места прижаты к краям «экрана», средние — посередине
+                lp.setMargins(Math.round((k == 0 ? 6 : 46) * s), Math.round((r == 0 ? 6 : 28) * s), Math.round(k == 2 ? 6 * s : 0), Math.round((r == 2 ? 6 : 0) * s));
+                line.addView(cell, lp);
+                if (pos == cur) first[0] = cell;
+            }
+            screen.addView(line, new LinearLayout.LayoutParams(-2, -2));
+        }
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
+        sl.gravity = Gravity.CENTER_HORIZONTAL;
+        col.addView(screen, sl);
+        // над названием места столько же, сколько под ним до края окна (поле окна 32)
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
+        nl.topMargin = Math.round(32 * s);
+        col.addView(name, nl);
+        ref[0] = base(c, title, col, s, 762);       // по ширине «экрана»: заголовок на одной линии с его краем
+        ref[0].initialFocus = first[0];
+        ref[0].setOnShowListener(d -> first[0].requestFocus());
+        return ref[0];
+    }
+
     /** Диалог с пояснением (текст) и кнопками под ним. */
     public static GlassDialog info(Context c, String title, String text, String[] buttons, final OnPick cb) {
+        return info(c, title, text, buttons, 0, cb);
+    }
+
+    /** То же, но при открытии выбрана кнопка def. */
+    static GlassDialog info(Context c, String title, String text, String[] buttons, final int def, final OnPick cb) {
         final float s = UI.scale(c);
         final LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -328,6 +608,7 @@ public class GlassDialog extends Dialog {
         tv.setMaxLines(30);
         tv.setEllipsize(null);
         tv.setLineSpacing(0, 1.15f);
+        tv.setPadding(textStart(s), 0, textStart(s), 0);      // под заголовком, вровень с ним
         col.addView(tv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         final GlassDialog[] ref = new GlassDialog[1];
         for (int i = 0; i < buttons.length; i++) {
@@ -350,13 +631,47 @@ public class GlassDialog extends Dialog {
         ref[0] = base(c, title, sv, s, 900);
         ref[0].list = col;
         ref[0].listHasText = true;
-        ref[0].setOnShowListener(new android.content.DialogInterface.OnShowListener() {
-            @Override public void onShow(android.content.DialogInterface d) {
-                View v = col.getChildAt(1);
-                if (v != null) v.requestFocus();
-            }
+        ref[0].alignTitle(col.getPaddingLeft());
+        ref[0].initialFocus = col.getChildAt(1 + def);
+        ref[0].setOnShowListener(d -> {
+            View v = ref[0].initialFocus;
+            if (v != null) v.requestFocus();
         });
         return ref[0];
+    }
+
+    /** Пояснение с картинкой слева и кнопкой под текстом. */
+    static GlassDialog picture(Context c, String title, String text, android.graphics.drawable.Drawable picture, String button) {
+        final float s = UI.scale(c);
+        LinearLayout line = new LinearLayout(c);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView image = new android.widget.ImageView(c);
+        image.setImageDrawable(picture);
+        line.addView(image, new LinearLayout.LayoutParams(Math.round(460 * s), Math.round(460 * s)));
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView tv = UI.text(c, text, 27 * s, 0xDDFFFFFF, GlassView.REG);
+        tv.setSingleLine(false);
+        tv.setMaxLines(30);
+        tv.setEllipsize(null);
+        tv.setLineSpacing(0, 1.15f);
+        col.addView(tv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        GlassView close = row(c, button, s);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(80 * s));
+        lp.topMargin = Math.round(22 * s);
+        col.addView(close, lp);
+        LinearLayout.LayoutParams side = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        side.leftMargin = Math.round(32 * s);
+        if (UI.anim != Prefs.ANIM_NONE) {       // место под увеличенную кнопку в фокусе
+            col.setPadding(Math.round(16 * s), 0, Math.round(16 * s), 0);
+            col.setClipToPadding(false);
+        }
+        line.addView(col, side);
+        GlassDialog d = base(c, title, line, s, 1360);
+        close.setOnClickListener(v -> d.dismiss());
+        d.initialFocus = close;
+        d.setOnShowListener(x -> close.requestFocus());
+        return d;
     }
 
     public static GlassDialog input(Context c, String title, String hint, String initial, final OnText cb) {
@@ -410,7 +725,7 @@ public class GlassDialog extends Dialog {
     public interface OnSeconds { void set(long sec); }
 
     /** Выбор интервала барабаном (см. IntervalPicker): OK на столбце переводит выделение на «Готово», «Назад» отменяет. Ноль выключает автосмену. */
-    public static GlassDialog interval(Context c, String title, long seconds, final long minSec, final boolean online, final OnSeconds cb) {
+    public static GlassDialog interval(Context c, String title, long seconds, final long minSec, final boolean online, final int locked, final OnSeconds cb) {
         final float s = UI.scale(c);
         final GlassDialog[] ref = new GlassDialog[1];
         LinearLayout col = new LinearLayout(c);
@@ -445,6 +760,11 @@ public class GlassDialog extends Dialog {
             wheels[i] = new IntervalPicker.Wheel(c, L.t(IntervalPicker.HEADS[i]), IntervalPicker.MAX[i], start[i]);
             wheels[i].setId(View.generateViewId());
             wheels[i].changed = showTotal;
+            if (i < locked) {           // недоступный столбец: виден, но серый и не выбирается
+                wheels[i].setEnabled(false);
+                wheels[i].setFocusable(false);
+                wheels[i].setAlpha(0.35f);
+            }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.round(310 * s), 1f);
             lp.setMargins(Math.round(7 * s), Math.round(8 * s), Math.round(7 * s), Math.round(8 * s));
             line.addView(wheels[i], lp);
@@ -456,7 +776,7 @@ public class GlassDialog extends Dialog {
         col.addView(total, tl);
         String[] notes = {L.t("▲▼ — значение, ◄► — столбец, OK — «Готово», «Назад» — отмена"),
                 L.t("Для онлайн-обоев с Wallhaven не рекомендуется интервал меньше 5 минут,\nчтобы не превысить лимит обращений по API.")};
-        for (int i = 0; i < notes.length; i++) {
+        for (int i = 0; i < (locked > 0 ? 1 : notes.length); i++) {
             TextView n = UI.text(c, notes[i], 25 * s, i == 0 ? 0x99FFFFFF : 0xDDFFD27A, GlassView.REG);
             n.setSingleLine(false);
             n.setGravity(Gravity.CENTER);
@@ -468,13 +788,14 @@ public class GlassDialog extends Dialog {
         // кнопки для касания; с пульта до них доходят вправо от последнего столбца
         LinearLayout buttons = new LinearLayout(c);
         buttons.setClipChildren(false);
-        final GlassView ok = row(c, L.t("Готово"), s), cancel = row(c, L.t("Отмена"), s);
+        final GlassView ok = row(c, L.t("Готово"), s), off = row(c, L.t("Отключить"), s), cancel = row(c, L.t("Отмена"), s);
+        off.setOnClickListener(v -> { ref[0].dismiss(); cb.set(0); });
         ok.setId(View.generateViewId());
         cancel.setId(View.generateViewId());
         ok.setOnClickListener(v -> save.run());
         for (IntervalPicker.Wheel w : wheels) w.setOnClickListener(v -> ok.requestFocus());
         cancel.setOnClickListener(v -> ref[0].dismiss());
-        for (GlassView b : new GlassView[]{ok, cancel}) {
+        for (GlassView b : new GlassView[]{ok, off, cancel}) {
             b.focusScale = 1.03f;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.round(80 * s), 1f);
             lp.setMargins(Math.round(7 * s), 0, Math.round(7 * s), 0);
@@ -485,13 +806,16 @@ public class GlassDialog extends Dialog {
         col.addView(buttons, bl);
         wheels[wheels.length - 1].setNextFocusRightId(ok.getId());
         ok.setNextFocusLeftId(wheels[wheels.length - 1].getId());
-        ok.setNextFocusUpId(wheels[0].getId());
+        ok.setNextFocusUpId(wheels[locked].getId());
+        if (locked > 0) wheels[locked].setNextFocusLeftId(wheels[locked].getId());      // левее только заблокированные колонки
+        off.setNextFocusUpId(wheels[locked].getId());
         cancel.setNextFocusUpId(wheels[wheels.length - 1].getId());
 
         ref[0] = base(c, title, col, s, 1180);
+        ref[0].alignTitle(Math.round(7 * s));        // поле у столбцов и кнопок
         ref[0].setOnShowListener(d -> {
             // выделение — на самом крупном заполненном столбце
-            int first = 0;
+            int first = locked;
             while (first < wheels.length - 1 && wheels[first].val == 0) first++;
             wheels[first].requestFocus();
         });
@@ -611,6 +935,7 @@ public class GlassDialog extends Dialog {
             col.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
         ref[0] = base(c, title, col, s, 540);
+        ref[0].alignTitle(Math.round(5 * s));        // поле у кнопок с цифрами
         ref[0].setOnShowListener(new android.content.DialogInterface.OnShowListener() {
             @Override public void onShow(android.content.DialogInterface d) { cells[4].requestFocus(); }
         });

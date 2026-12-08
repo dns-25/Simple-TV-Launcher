@@ -6,14 +6,11 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Язык интерфейса. Исходные тексты в коде — русские; для английского, украинского и вьетнамского каждая фраза ищется в общей таблице assets/translations.json.
- * Новая фраза: пишем по-русски, оборачиваем в L.t("…") и добавляем строку [русский, английский, украинский, вьетнамский] в translations.json.
- * Язык выбирается автоматически по системе (русский, украинский, вьетнамский; остальные — английский) или вручную в настройках.
- */
+/** Translates upstream English/Ukrainian tables and preserves the fork's Vietnamese translations. */
 public final class L {
     private L() {}
     private static Context app;
+
     static void fill(Map<String,String> m, int language) {
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(app.getAssets().open("translations.json"), java.nio.charset.StandardCharsets.UTF_8))) {
             org.json.JSONArray rows = new org.json.JSONArray(reader.readLine());
@@ -28,8 +25,10 @@ public final class L {
     /** Растёт при каждой смене языка: экраны, построенные раньше, по нему понимают, что пора перестроиться. */
     public static volatile int version = 0;
 
-    private static final Map<String, String> EN = new HashMap<>(), UK = new HashMap<>(), VI = new HashMap<>();
-    private static boolean loadedEn, loadedUk, loadedVi;
+    private static volatile Map<Integer, String> words;     // фразы текущего языка по ключу русской фразы
+    private static String wordsCode;
+    private static final Map<String, String> VI = new HashMap<>();
+    private static boolean loadedVi;
 
     /** Определяет язык по настройке лаунчера и системе. */
     public static void init(Context c) {
@@ -55,19 +54,33 @@ public final class L {
     /** Перевод фразы (на русском возвращает её же). Нет перевода — тоже исходный текст. */
     public static String t(String ru) {
         if (ru == null) return null;
-        Map<String, String> m;
-        if (en()) {
-            if (!loadedEn) { LDict.fill(EN); loadedEn = true; }
-            m = EN;
-        } else if (uk()) {
-            if (!loadedUk) { LDictUk.fill(UK); loadedUk = true; }
-            m = UK;
-        } else if (vi()) {
+        if (vi()) {
             if (!loadedVi) { LDictVi.fill(VI); loadedVi = true; }
-            m = VI;
-        } else return ru;
-        String r = m.get(ru);
+            String translated = VI.get(ru);
+            return translated == null ? ru : translated;
+        }
+        if (!(en() || uk())) return ru;
+        if (!code.equals(wordsCode)) load();
+        String r = words.get(ru.hashCode() & 0xFFFFFF);
         return r == null ? ru : r;
+    }
+
+    /** assets/words собирается из translations.json: число фраз, их ключи по 3 байта, затем все английские и все украинские через \0. */
+    private static synchronized void load() {
+        String language = code;
+        Map<Integer, String> m = new HashMap<>();
+        try (java.io.InputStream in = app.getAssets().open("words")) {
+            byte[] b = new byte[in.available()];
+            new java.io.DataInputStream(in).readFully(b);
+            int n = (b[0] & 255) << 8 | (b[1] & 255), from = 2 + 3 * n;
+            String[] all = new String(b, from, b.length - from, java.nio.charset.StandardCharsets.UTF_8).split("\0", -1);
+            for (int i = 0, k = 2; i < n; i++, k += 3) {
+                String word = all["uk".equals(language) ? n + i : i];
+                if (!word.isEmpty()) m.put((b[k] & 255) << 16 | (b[k + 1] & 255) << 8 | (b[k + 2] & 255), word);   // пусто — совпадает с русским
+            }
+        } catch (Exception ignored) {}
+        words = m;
+        wordsCode = language;
     }
 
     /** Название в кавычках: «…» по-русски и по-украински, “…” по-английски. */

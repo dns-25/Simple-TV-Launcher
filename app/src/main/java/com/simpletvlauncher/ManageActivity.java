@@ -20,7 +20,7 @@ import java.util.Set;
  * OK открывает меню приложения (или, по настройке, сразу запускает его); в режимах «скрыть сразу несколько» и «в избранное» — отмечает его.
  * Удерживайте OK — меню (открыть, скрыть/показать, удалить, о приложении).
  */
-public class ManageActivity extends Activity {
+public class ManageActivity extends ScreenActivity {
     private Prefs prefs;
     private float s;
     private boolean favMode, hideMode, hiddenExpanded;
@@ -41,11 +41,11 @@ public class ManageActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         root.setClipChildren(false);
-        root.addView(bgView = new BgView(this, prefs.settingsAccent()), new FrameLayout.LayoutParams(-1, -1));
+        root.addView(bgView = new BgView(this, prefs.bgColor()), new FrameLayout.LayoutParams(-1, -1));
 
         TextView title = UI.text(this, L.t("Все приложения"), 58 * s, 0xFFFFFFFF, GlassView.MED);
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), Math.round(80 * s));
-        tl.leftMargin = Math.round(96 * s);
+        tl.leftMargin = Math.round(119 * s);     // по надписи выбранной кнопки (список с 96 + поле строки 12 + отступ 25 − увеличение 14)
         tl.topMargin = Math.round(50 * s);
         root.addView(title, tl);
 
@@ -58,7 +58,7 @@ public class ManageActivity extends Activity {
         root.addView(cap, cl);
         sub = UI.text(this, "", 26 * s, 0xA6FFFFFF, GlassView.REG);
         FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), Math.round(40 * s));
-        sl.leftMargin = Math.round(96 * s);
+        sl.leftMargin = Math.round(119 * s);
         sl.topMargin = Math.round(132 * s);
         root.addView(sub, sl);
         if (!favMode && !hideMode) {            // строка под заголовком меню «Все приложения»
@@ -81,6 +81,8 @@ public class ManageActivity extends Activity {
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setClipChildren(false);
+        col.setPadding(0, margin(), 0, 0);      // первая строка стоит там же, где верхняя строка после прокрутки
+        col.setClipToPadding(false);
         sv.addView(col, new ViewGroup.LayoutParams(-1, -2));
         FrameLayout.LayoutParams svl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), -1);     // по высоте окна: оно бывает ниже экрана
         svl.leftMargin = Math.round(96 * s);
@@ -135,8 +137,13 @@ public class ManageActivity extends Activity {
         first = Math.max(0, Math.min(first, rows.size() - 1));
         if (idx < first) first = idx;
         else while (first < idx && bottom.getBottom() > rows.get(first).getTop() - m + hgt) first++;
-        tgt = Math.min(Math.max(0, rows.get(first).getTop() - m), sv.max());
+        // строк стало меньше — не оставляем пустое место внизу
+        while (first > 0 && rows.get(rows.size() - 1).getBottom() - (rows.get(first - 1).getTop() - m) <= hgt) first--;
+        tgt = start(rows, first);
     }
+
+    /** Список всегда стоит на начале строки, в том числе в самом конце: иначе строки сдвигались бы на доли своей высоты. */
+    private int start(List<View> rows, int k) { return k == 0 ? 0 : Math.max(0, rows.get(k).getTop() - margin()); }
 
     private void snapTo(View n) {
         aim(n);
@@ -162,11 +169,6 @@ public class ManageActivity extends Activity {
             }
             View c = getChildAt(0);
             if (c != null) c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-        }
-
-        int max() {
-            View c = getChildAt(0);
-            return c == null ? 0 : Math.max(0, c.getHeight() - getHeight());
         }
 
         void jump(int y) {
@@ -232,6 +234,13 @@ public class ManageActivity extends Activity {
         if (has && stale) { stale = false; col.post(() -> { if (!isDestroyed()) populate(); }); }
     }
 
+    /** Вернулись из выбора файла значка — окно значков открывается снова. */
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        final AppRepo.AppItem a = iconsFor;
+        iconsFor = null;
+        if (a != null) col.post(() -> { if (!isDestroyed()) icons(a, iconsFocus); });
+    }
+
     @Override protected void onDestroy() {
         unregisterReceiver(pkgChanged);
         col.removeCallbacks(reload);
@@ -282,7 +291,7 @@ public class ManageActivity extends Activity {
             final GlassView r = new GlassView(this);
             r.left = true;
             r.label = a.label;
-            r.appIcon = a.icon;
+            r.appIcon = a.ownSquare == null ? a.icon : new android.graphics.drawable.BitmapDrawable(getResources(), a.ownSquare);
             r.radius = 22 * s;
             r.focusScale = 1.02f;
             r.setTag(a.pkg);
@@ -343,7 +352,7 @@ public class ManageActivity extends Activity {
                     first = 0;
                     while (first + 1 < idx && Math.abs(rs.get(first + 1).getTop() - margin() - y)
                             < Math.abs(rs.get(first).getTop() - margin() - y)) first++;
-                    tgt = Math.min(sv.max(), Math.max(0, rs.get(first).getTop() - margin()));
+                    tgt = start(rs, first);
                 } else aim(fv);
                 sv.jump(tgt);
                 return true;
@@ -378,11 +387,10 @@ public class ManageActivity extends Activity {
         if (!hs.remove(a.pkg)) {
             hs.add(a.pkg);
         } else {
-            // вернувшееся приложение ставим в конец списка
-            java.util.List<String> o = prefs.order();
-            o.remove(a.pkg);
-            if (prefs.gridAlign() == 1) o.add(0, a.pkg); else o.add(a.pkg);      // по центру новые идут на верхнюю строку
-            prefs.setOrder(o);
+            // вернувшееся приложение ставим последним на главном экране (по центру — справа)
+            List<AppRepo.AppItem> order = AppRepo.visible(all, prefs);      // само оно здесь ещё скрыто
+            order.add(a);
+            AppRepo.saveOrder(prefs, order);
         }
         prefs.setHidden(hs);
         style(r, a);
@@ -469,15 +477,18 @@ public class ManageActivity extends Activity {
                 its.add(L.t(prefs.menuHidden().contains(a.pkg) ? "Убрать из скрытых" : "Скрыть из этого списка"));
                 ids.add(13);
             }
-            if (k == 3) { its.add(L.t("Задать пользовательское имя")); ids.add(12); }
             its.add(base[k]); ids.add(k);
+            if (k == 3) {
+                its.add(L.t("Задать пользовательское имя")); ids.add(12);
+                its.add(L.t("Задать свою иконку")); ids.add(14);
+            }
             if (k == 2 && fv) {
                 int pos = fl.indexOf(a.pkg);
                 if (pos > 0) { its.add(L.t("Переместить выше")); ids.add(10); }
                 if (pos < fl.size() - 1) { its.add(L.t("Переместить ниже")); ids.add(11); }
             }
         }
-        GlassDialog dialog = GlassDialog.menu(this, a.label, its.toArray(new String[0]), i -> {
+        GlassDialog dialog = GlassDialog.menuAll(this, a.label, its.toArray(new String[0]), i -> {
             switch (ids.get(i)) {
                 case 0: launch(a); break;
                 case 1: toggle(r, a); break;
@@ -489,10 +500,49 @@ public class ManageActivity extends Activity {
                 case 11: moveFav(a, 1); break;
                 case 12: rename(a); break;
                 case 13: toggleMenuHidden(a); break;
+                case 14: icons(a, 0); break;
             }
         });
         dialog.show();
         return dialog;
+    }
+
+    private AppRepo.AppItem iconsFor;       // для этого приложения открыт выбор файла значка
+    private int iconsFocus;
+
+    /** Свои значки: квадрат и баннер, под каждым — сброс. focus: 0 — квадрат, 1 — баннер. */
+    private void icons(final AppRepo.AppItem a, int focus) {
+        a.ownSquare = AppIcons.load(this, a.pkg, false);
+        a.ownBanner = AppIcons.load(this, a.pkg, true);
+        MainActivity.AppTile[] pics = new MainActivity.AppTile[2];
+        AppRepo.AppItem copy = new AppRepo.AppItem();
+        copy.pkg = a.pkg;
+        copy.icon = copy(a.icon);
+        copy.banner = copy(a.banner);
+        copy.ownSquare = a.ownSquare;
+        copy.ownBanner = a.ownBanner;
+        for (int i = 0; i < 2; i++) {
+            pics[i] = new MainActivity.AppTile(this, copy, prefs.tileColor());     // выглядит так же, как плитка на рабочем столе
+            pics[i].square = i == 0;
+            pics[i].floating = false;
+            pics[i].photo = true;
+        }
+        GlassDialog.icons(this, a.label, pics, new boolean[]{a.ownSquare != null, a.ownBanner != null}, focus, i -> {
+            boolean wide = i % 2 == 1;
+            if (i < 2) {
+                iconsFor = a;
+                iconsFocus = i;
+                startActivityForResult(new Intent(this, BgPickerActivity.class).putExtra("icon", a.pkg).putExtra("wide", wide), 1);
+            } else {
+                AppIcons.reset(this, a.pkg, wide);
+                reload.run();
+                icons(a, i - 2);
+            }
+        }).show();
+    }
+
+    private static android.graphics.drawable.Drawable copy(android.graphics.drawable.Drawable d) {
+        return d == null || d.getConstantState() == null ? d : d.getConstantState().newDrawable().mutate();
     }
 
     private void toggleMenuHidden(AppRepo.AppItem a) {

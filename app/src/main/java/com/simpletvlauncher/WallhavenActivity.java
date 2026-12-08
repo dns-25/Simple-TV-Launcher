@@ -14,7 +14,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -25,7 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Онлайн-каталог обоев wallhaven.cc: темы и порядок. */
-public class WallhavenActivity extends Activity {
+public class WallhavenActivity extends ScreenActivity {
     private static final int REQ_WRITE = 12, COLS = 4, MAX_SHOWN = 120;
 
     private Prefs prefs;
@@ -53,30 +52,14 @@ public class WallhavenActivity extends Activity {
         s = UI.scale(this);
         tw = (1760 * s - 40 * s - (COLS - 1) * 20 * s) / COLS;
         th = tw * 9f / 16f;
-        int W = getResources().getDisplayMetrics().widthPixels, H = getResources().getDisplayMetrics().heightPixels;
         FrameLayout root = new FrameLayout(this);
-        root.addView(new BgView(this, prefs.settingsAccent()), new FrameLayout.LayoutParams(-1, -1));
+        root.addView(new BgView(this, prefs.bgColor()), new FrameLayout.LayoutParams(-1, -1));
         TextView title = UI.text(this, L.t("Обои из онлайн-каталога"), 54 * s, 0xFFFFFFFF, GlassView.MED);
-        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), Math.round(80 * s));
-        tl.leftMargin = Math.round(96 * s);
-        tl.topMargin = Math.round(50 * s);
-        root.addView(title, tl);
         sub = UI.text(this, credit(), 26 * s, 0xA6FFFFFF, GlassView.REG);
-        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), Math.round(40 * s));
-        sl.leftMargin = Math.round(96 * s);
-        sl.topMargin = Math.round(132 * s);
-        root.addView(sub, sl);
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setClipChildren(false);
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setClipChildren(false);
-        sv.addView(col, new ViewGroup.LayoutParams(-1, -2));
-        FrameLayout.LayoutParams svl = new FrameLayout.LayoutParams(Math.round(1760 * s), H - Math.round(190 * s));
-        svl.leftMargin = Math.round(80 * s);
-        svl.topMargin = Math.round(182 * s);
-        root.addView(sv, svl);
+        PageScroll.attach(root, title, sub, col);
         setContentView(root);
         LiquidGlass.watch(getWindow());
 
@@ -348,7 +331,7 @@ public class WallhavenActivity extends Activity {
     private void askDownload(final Wallhaven.Item it) {
         if (busy) { toast(L.t("Дождитесь окончания загрузки")); return; }
         String info = L.t("Сохранится в Full HD") + (it.size > 0 ? " · " + L.t("загрузка ") + String.format(Locale.US, "%.1f ", it.size / 1048576f) + L.t("МБ") : "");
-        GlassDialog.menu(this, info, new String[]{L.t("Скачать и установить фоном"), L.t("Только скачать"), L.t("Отмена")}, i -> {
+        GlassDialog.menu(this, info, new String[]{L.t(forSaver() ? "Скачать и установить заставкой" : "Скачать и установить фоном"), L.t("Только скачать"), L.t("Отмена")}, i -> {
             if (i == 2) return;
             download(it, i == 0);
         }).show();
@@ -376,8 +359,8 @@ public class WallhavenActivity extends Activity {
             catch (Throwable ignored) {}
             final boolean saved = uri != null;
             if (saved) Wallhaven.keep(prefs, Wallhaven.fileName(it));     // выбранное вручную автосмена не удаляет
-            final boolean set = saved && apply && Bg.setImage(app, uri);
-            if (set) useAsBackground();
+            final boolean set = saved && apply && (forSaver() ? Bg.setSaver(app, uri, false) : Bg.setImage(app, uri));
+            if (set && !forSaver()) useAsBackground();
             final int err = code;
             runOnUiThread(() -> {
                 busy = false;
@@ -396,8 +379,11 @@ public class WallhavenActivity extends Activity {
         if (prefs.wpActive()) prefs.setWpLast(System.currentTimeMillis());     // автосмена отсчитывает интервал заново
     }
 
+    private boolean forSaver() { return getIntent().getBooleanExtra("saver", false); }
+
     private void applied(boolean ok) {
         if (!ok) { toast(L.t("Не удалось прочитать файл")); return; }
+        if (forSaver()) { toast(L.t("Заставка установлена")); return; }
         SoftVideo.forget(this);
         toast(prefs.wpActive() ? L.t("Фон установлен. Включена автосмена: она заменит его по расписанию") : L.t("Фон установлен"));
     }

@@ -33,6 +33,7 @@ public class GlassView extends View {
     public String label, value, title;
     public Drawable appIcon;         // для строк списка
     public boolean left;             // строка списка: текст слева, значение справа
+    float labelK = 0.36f;            // высота шрифта названия в строке списка, доля высоты строки
     public boolean floating;         // фокус рисует плавающая подсветка, не сама плитка
     public boolean frosted;          // frosted glass with backdrop blur (home screen)
     public boolean blurBack;          // dialog row: blurred backdrop snapshot
@@ -346,7 +347,7 @@ public class GlassView extends View {
                 text(c, "!", cx2, h / 2f + r * 0.62f, r * 1.55f, 0xFF3A2A00, 2, Paint.Align.CENTER, 0);
                 vw += 2 * r + pad * 0.55f;
             }
-            text(c, label, x, h * 0.64f, h * 0.36f, dk ? 0xFF1B1B22 : 0xF2FFFFFF, 2, Paint.Align.LEFT, w - x - vw - pad);
+            text(c, label, x, h * (0.5f + labelK * 0.39f), h * labelK, dk ? 0xFF1B1B22 : 0xF2FFFFFF, 2, Paint.Align.LEFT, w - x - vw - pad);
             return;
         }
         if (icon != 0) {

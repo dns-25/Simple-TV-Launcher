@@ -237,7 +237,7 @@ final class Wallhaven {
             Page page = search(theme, 1, 1, "");
             Set<String> have = new HashSet<>();
             for (Saved s : saved(c)) have.add(s.name);
-            String cur = pr.raw().getString("whCur", "");
+            String cur = pr.whCur();
             List<Item> fresh = new ArrayList<>(), other = new ArrayList<>();
             for (Item it : page.items) {
                 if (!have.contains(fileName(it))) fresh.add(it);
@@ -247,8 +247,8 @@ final class Wallhaven {
             if (from.isEmpty()) return false;
             Item it = from.get(new java.util.Random().nextInt(from.size()));
             Uri u = download(c, it, percent -> { });
-            if (!Bg.applyUri(c, u)) return false;
-            pr.raw().edit().putString("whCur", fileName(it)).apply();
+            if (!Bg.applyUri(c, u, pr)) return false;
+            pr.setWhCur(fileName(it));
             if (!have.contains(fileName(it))) remember(c, pr, fileName(it));
             return true;
         } catch (Throwable t) {

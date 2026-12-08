@@ -3,7 +3,6 @@ package com.simpletvlauncher;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
@@ -15,10 +14,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Фон. На главном экране зависит от режима: 0 градиент, 1 картинка, 2 видео (само видео — VideoBg под этим слоем).
+ * Фон. На главном экране зависит от режима: 1 картинка, 2 видео (само видео — VideoBg под этим слоем), 3 сплошной цвет.
  * На остальных экранах (погода, приложения, настройки) — тот же фон, но размытый и неподвижный: для видео берётся один кадр.
  *
- * Градиент заранее рисуется в маленькую картинку (1/6 размера экрана) и дальше выводится как обычная текстура.
+ * Сплошной цвет с виньеткой заранее рисуется в маленькую картинку (1/6 размера экрана) и дальше выводится как обычная текстура.
  */
 public class BgView extends View {
     private static final int DOWN = 6;
@@ -35,8 +34,9 @@ public class BgView extends View {
     private Bitmap cur;
     private Bitmap blurredBmp;
     private VideoBg live;
+    private final Prefs prefs;      // один на экран: новый объект на каждом кадре дорог
 
-    /** Готовые градиенты по цвету — не пересчитываем при каждом возврате на экран. */
+    /** Готовые заготовки сплошного цвета — не пересчитываем при каждом возврате на экран. */
     private static final Map<Long, Bitmap> CACHE = new LinkedHashMap<Long, Bitmap>(16, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Long, Bitmap> e) { return size() > 8; }
     };
@@ -44,6 +44,7 @@ public class BgView extends View {
     public BgView(Context c, int color) {
         super(c);
         accent = color;
+        prefs = new Prefs(c);
         main = c instanceof MainActivity;
         soft = !main;
         setFocusable(false);
@@ -70,8 +71,8 @@ public class BgView extends View {
         LightWall.sync(c);
         Prefs pr = new Prefs(c);
         int md = pr.bgMode();
-        if (md == 1 && !Bg.has(c)) md = 0;
-        if (md == 2 && !Bg.hasVideo(c)) md = 0;
+        if (md == 1 && !Bg.has(c)) md = Prefs.BG_SOLID;
+        if (md == 2 && !Bg.hasVideo(c)) md = Prefs.BG_SOLID;
         String sg = md + ":" + color + ":" + Bg.sig(c);
         if (sg.equals(sig)) return;
         sig = sg;
@@ -87,7 +88,7 @@ public class BgView extends View {
         syncLook();
     }
 
-    /** Режимы с файлом (картинка, видео); градиент и сплошной цвет рисуются из заготовки cur. */
+    /** Режимы с файлом (картинка, видео); сплошной цвет рисуется из заготовки cur. */
     private static boolean picture(int mode) { return mode == 1 || mode == 2; }
 
     /** Фон — картинка (на рабочем столе) или размытая картинка/кадр видео (на остальных экранах). */
@@ -112,9 +113,11 @@ public class BgView extends View {
                 LightWall.measure(getContext(), bmp);
                 if (fadeIt) { startFade(bmp); return; }
                 cancelFade();
+                boolean other = bmp != backdrop;
                 backdrop = bmp;
                 blurredBmp = null;
                 invalidateTree(getRootView());
+                if (other) GlassDialog.wallpaperChanged(getContext());
             }
         };
         if (main) prepareSoft();
@@ -162,6 +165,7 @@ public class BgView extends View {
                     blurSwitched = true;
                     blurredBmp = null;
                     invalidateTree(getRootView());
+                    GlassDialog.wallpaperChanged(getContext());
                 } else {
                     invalidate();
                 }
@@ -174,6 +178,7 @@ public class BgView extends View {
                 fade = 1f;
                 if (!blurSwitched) { blurSwitched = true; blurredBmp = null; }
                 invalidateTree(getRootView());
+                GlassDialog.wallpaperChanged(getContext());
             }
         });
         fadeAnim.start();
@@ -190,8 +195,8 @@ public class BgView extends View {
                 LightWall.measure(getContext(), frame);
                 if (frame != null) {
                     prepareStill();
-                } else if (soft) {          // видео не читается — на остальных экранах остаётся градиент
-                    mode = 0;
+                } else if (soft) {          // видео не читается — на остальных экранах остаётся сплошной цвет
+                    mode = Prefs.BG_SOLID;
                     build();
                 } else if (live != null) {  // на рабочем столе можно снять кадр с самого идущего видео
                     postDelayed(new Runnable() {
@@ -199,6 +204,7 @@ public class BgView extends View {
                     }, 3000);
                 }
                 invalidateTree(getRootView());
+                GlassDialog.wallpaperChanged(getContext());
             }
         });
     }
@@ -216,9 +222,9 @@ public class BgView extends View {
     }
 
     private int dimAlpha() {
-        int dim = new Prefs(getContext()).bgDim();
+        int dim = prefs.bgDim();
         // погода, настройки, список приложений и прочие экраны темнее рабочего стола, чтобы светлые обои не слепили
-        if (soft) dim = Math.min(MENU_DIM_MAX, dim + MENU_DIM_EXTRA);
+        if (soft) dim = Math.max(dim, Math.min(MENU_DIM_MAX, dim + MENU_DIM_EXTRA));
         return Math.round(dim * 2.55f);
     }
 
@@ -236,7 +242,7 @@ public class BgView extends View {
 
     private int stillDim() { return picture(mode) ? dimAlpha() : 0; }
 
-    /** Насыщенность из настроек; для градиента и сплошного цвета не применяется. */
+    /** Насыщенность из настроек; для сплошного цвета не применяется. */
     private int sat() { return !picture(mode) ? 100 : new Prefs(getContext()).bgSat(); }
 
     private int satCache = -1;
@@ -256,14 +262,17 @@ public class BgView extends View {
 
     private int lookSig = -1;
 
-    /** Затемнение или насыщенность изменили в настройках: сбросить готовые копии фона и перерисовать всё сразу. */
+    /** Затемнение, виньетку или насыщенность изменили в настройках: сбросить готовые копии фона и перерисовать всё сразу. */
     public void syncLook() {
         if (main) Frost.light = new Prefs(getContext()).glass() == 0;
         LightWall.sync(getContext());
-        int sg = (dimAlpha() << 8) | sat() | (mode << 20) | (UI.contrast ? 1 << 28 : 0) | (UI.shade ? 1 << 29 : 0) | (main ? new Prefs(getContext()).glass() << 24 : 0);
+        Prefs pr = new Prefs(getContext());
+        int sg = java.util.Arrays.hashCode(new int[]{dimAlpha(), sat(), mode, pr.vignette(!picture(mode)),
+                UI.contrast ? 1 : 0, UI.shade ? 1 : 0, main ? pr.glass() : 0});
         if (sg == lookSig) return;
         lookSig = sg;
         blurredBmp = null;
+        build();
         if (main && live != null) {            // живое видео лежит под этим слоем: насыщенность задаём слою самого видео
             android.graphics.ColorMatrixColorFilter f = mode == 2 ? satFilter() : null;
             if (f == null) live.setLayerType(LAYER_TYPE_NONE, null);
@@ -273,7 +282,7 @@ public class BgView extends View {
         invalidateTree(getRootView());
     }
 
-    /** Из чего строится подложка меню: видео — детальный кадр, картинка — она сама, градиент — его заготовка. */
+    /** Из чего строится подложка меню: видео — детальный кадр, картинка — она сама, сплошной цвет — его заготовка. */
     private Bitmap stillSource() {
         if (mode == 2) {
             if (backdrop == null) return null;
@@ -298,7 +307,7 @@ public class BgView extends View {
         prepareStill();
     }
 
-    /** Слегка размытая копия фона-картинки (с затемнением) для матовых элементов. Для градиента не нужна, для видео на рабочем столе недоступна. */
+    /** Слегка размытая копия фона-картинки (с затемнением) для матовых элементов. Для сплошного цвета не нужна, для видео на рабочем столе недоступна. */
     Bitmap blurred() {
         if (!image() || backdrop == null || getWidth() == 0) return null;
         if (blurredBmp != null) return blurredBmp;
@@ -327,47 +336,71 @@ public class BgView extends View {
     private void build() {
         int w = getWidth(), h = getHeight();
         if (w == 0 || mode < 0 || picture(mode)) return;
-        long key = ((long) (accent & 0xFFFFFFFFL) << 20) | ((long) w << 2) | (mode == Prefs.BG_SOLID ? 2 : 0);
+        int vig = prefs.vignette(true);
+        long key = (long) accent << 32 | (long) w << 8 | vig;
         Bitmap b;
         synchronized (CACHE) { b = CACHE.get(key); }
         if (b == null) {
-            b = bake(w, h);
+            b = Bitmap.createBitmap(Math.max(8, w / DOWN), Math.max(8, h / DOWN), Bitmap.Config.ARGB_8888);
+            b.eraseColor(accent);       // заготовка нужна и матовым панелям с меню
+            drawVignette(new Canvas(b), b.getWidth(), b.getHeight(), vig);
             synchronized (CACHE) { CACHE.put(key, b); }
         }
         cur = b;
     }
 
-    private Bitmap bake(int w, int h) {
-        int bw = Math.max(8, w / DOWN), bh = Math.max(8, h / DOWN);
-        Bitmap b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
-        if (mode == Prefs.BG_SOLID) {     // сплошной цвет — такая же заготовка, только ровная: матовые панели и меню работают как с градиентом
-            b.eraseColor(accent);
-            return b;
-        }
+    /**
+     * Виньетка: эллипс по пропорциям экрана. Затемнение начинается рядом с центром и плавно (по S-образной кривой) нарастает
+     * так, что захватывает все четыре края, а не только углы; в углах — вся заданная сила.
+     */
+    private static void drawVignette(Canvas c, int w, int h, int percent) {
+        if (percent <= 0) return;
+        float a = percent * 2.55f;
+        Shader s = new RadialGradient(0, 0, 1.3f, new int[]{0, Math.round(a * 0.156f) << 24, Math.round(a * 0.5f) << 24,
+                Math.round(a * 0.844f) << 24, Math.round(a) << 24}, new float[]{0.154f, 0.365f, 0.577f, 0.788f, 1f}, Shader.TileMode.CLAMP);
+        Matrix scale = new Matrix();
+        scale.setScale(w / 2f, h / 2f);
+        scale.postTranslate(w / 2f, h / 2f);
+        s.setLocalMatrix(scale);
+        Paint paint = new Paint(Paint.DITHER_FLAG);
+        paint.setShader(s);
+        c.drawRect(0, 0, w, h, paint);
+    }
+
+    /** Затемнение и поверх него виньетка одной маленькой картинкой на весь экран w×h. */
+    static Bitmap shade(int w, int h, int dimAlpha, int vignette) {
+        Bitmap b = Bitmap.createBitmap(Math.max(8, w / 4), Math.max(8, h / 4), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
-        Paint q = new Paint(Paint.DITHER_FLAG);
-        c.drawColor(0xFF07050B);
-        Shader a = new RadialGradient(bw * 0.30f, bh * 0.30f, bw * 0.78f,
-                new int[]{ColorUtil.alpha(accent, 0xA0), ColorUtil.alpha(accent, 0x38), 0},
-                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-        Shader d = new RadialGradient(bw * 0.92f, bh * 1.02f, bw * 0.6f,
-                new int[]{ColorUtil.alpha(ColorUtil.darker(accent, 0.8f), 0x78), 0},
-                new float[]{0f, 1f}, Shader.TileMode.CLAMP);
-        q.setShader(a); c.drawRect(0, 0, bw, bh, q);
-        q.setShader(d); c.drawRect(0, 0, bw, bh, q);
-        q.setShader(new LinearGradient(0, bh * 0.45f, 0, bh, 0, 0x88000000, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, bw, bh, q);
+        c.drawColor(dimAlpha << 24);
+        drawVignette(c, b.getWidth(), b.getHeight(), vignette);
         return b;
     }
 
-    private final Paint dimPaint = new Paint();
+    private final Paint dimPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private Bitmap shade;
+    private long shadeKey = -1;
 
-    /** Затемнение отдельной кистью, чтобы не портить прозрачность кисти, которой рисуется картинка. */
+    /**
+     * Затемнение и поверх него виньетка. С виньеткой оба слоя заранее сведены в маленькую картинку: считать градиент на весь
+     * экран в каждом кадре слабому чипу тяжело.
+     */
     private void drawDim(Canvas c, int w, int h) {
-        int da = dimAlpha();
-        if (da <= 0) return;
-        dimPaint.setColor(da << 24);
-        c.drawRect(0, 0, w, h, dimPaint);
+        int da = dimAlpha(), vig = prefs.vignette(false);
+        if (vig <= 0) {
+            if (da > 0) {
+                dimPaint.setColor(da << 24);
+                c.drawRect(0, 0, w, h, dimPaint);
+            }
+            return;
+        }
+        long key = (long) da << 40 | (long) vig << 32 | (long) getWidth() << 16 | getHeight();
+        if (key != shadeKey) {
+            shadeKey = key;
+            shade = shade(getWidth(), getHeight(), da, vig);
+        }
+        dimPaint.setColor(0xFF000000);
+        dst.set(0, 0, w, h);
+        c.drawBitmap(shade, null, dst, dimPaint);
     }
 
     /** Картинка на весь холст с обрезкой по центру. */
@@ -402,7 +435,7 @@ public class BgView extends View {
                 } else {
                     cover(c, backdrop, w, h);
                 }
-                drawDim(c, w, h);       // затемнение задаёт пользователь
+                drawDim(c, w, h);       // затемнение и виньетку задаёт пользователь
             }
             return;
         }
