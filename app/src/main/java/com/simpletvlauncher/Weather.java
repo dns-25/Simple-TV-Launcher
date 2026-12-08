@@ -154,7 +154,7 @@ public final class Weather {
         if (t == null) return "–";
         if (units == 1) t = t * 9.0 / 5.0 + 32.0;
         long r = Math.round(t);
-        return (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r);
+        return (r < 0 ? "-" : "") + Math.abs(r);
     }
 
     public static String local(Pt p, String pattern) {
