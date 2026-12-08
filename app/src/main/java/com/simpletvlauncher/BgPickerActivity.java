@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ContentUris;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -23,9 +24,14 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.InputStream;
+import java.text.Collator;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Выбор картинки для фона из памяти устройства (через MediaStore) или системным выбором файла. */
@@ -33,6 +39,7 @@ public class BgPickerActivity extends Activity {
     private static final int REQ_PERM = 3, REQ_PICK = 4, COLS = 4, LIMIT = 60;
 
     private static class Img { Uri uri; String bucket, name; Bitmap thumb; }
+    private static class FileHandler { String label, packageName, action; }
 
     private Prefs prefs;
     private float s;
@@ -208,7 +215,9 @@ public class BgPickerActivity extends Activity {
             GlassView sys = row(L.t("Системный выбор файла…"), Icons.IMAGE);
             sys.setOnClickListener(v -> startActivityForResult(get, REQ_PICK));
         }
-        final int hdr = col.getChildCount();        // строки над картинками (папка, системный выбор)
+        GlassView openWith = row(L.t("Открыть с помощью…"), Icons.IMAGE);
+        openWith.setOnClickListener(v -> chooseWithApp());
+        final int hdr = col.getChildCount();        // строки над картинками (папка, выбор файла)
         List<Img> shown = new ArrayList<>();
         for (Img i : all) if (bucket == null || bucket.equals(i.bucket)) { shown.add(i); if (shown.size() >= LIMIT) break; }
         if (shown.isEmpty()) {
@@ -307,6 +316,54 @@ public class BgPickerActivity extends Activity {
         GlassDialog.menu(this, L.t("Папка"), names.toArray(new String[0]), bucket == null ? 0 : names.indexOf(bucket), i -> {
             bucket = i == 0 ? null : names.get(i);
             populate();
+        }).show();
+    }
+
+    private Intent fileIntent(String action) {
+        return new Intent(action).setType(video ? "video/*" : "image/*").addCategory(Intent.CATEGORY_OPENABLE);
+    }
+
+    private List<FileHandler> fileHandlers() {
+        PackageManager pm = getPackageManager();
+        Map<String, FileHandler> byPackage = new LinkedHashMap<>();
+        String[] actions = {Intent.ACTION_GET_CONTENT, Intent.ACTION_OPEN_DOCUMENT};
+        for (String action : actions) {
+            for (ResolveInfo info : pm.queryIntentActivities(fileIntent(action), 0)) {
+                if (info.activityInfo == null || getPackageName().equals(info.activityInfo.packageName)) continue;
+                String pkg = info.activityInfo.packageName;
+                if (byPackage.containsKey(pkg)) continue;
+                CharSequence label = info.loadLabel(pm);
+                FileHandler handler = new FileHandler();
+                handler.label = label == null ? pkg : label.toString();
+                handler.packageName = pkg;
+                handler.action = action;
+                byPackage.put(pkg, handler);
+            }
+        }
+        List<FileHandler> result = new ArrayList<>(byPackage.values());
+        final Collator collator = Collator.getInstance();
+        Collections.sort(result, new Comparator<FileHandler>() {
+            @Override public int compare(FileHandler a, FileHandler b) { return collator.compare(a.label, b.label); }
+        });
+        return result;
+    }
+
+    private void chooseWithApp() {
+        final List<FileHandler> handlers = fileHandlers();
+        if (handlers.isEmpty()) {
+            Toast.makeText(this, L.t("Не найдено приложение для выбора этого файла"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[handlers.size()];
+        for (int i = 0; i < handlers.size(); i++) labels[i] = handlers.get(i).label;
+        GlassDialog.menu(this, L.t("Открыть с помощью"), labels, index -> {
+            FileHandler handler = handlers.get(index);
+            Intent intent = fileIntent(handler.action).setPackage(handler.packageName);
+            try {
+                startActivityForResult(intent, REQ_PICK);
+            } catch (android.content.ActivityNotFoundException | SecurityException e) {
+                Toast.makeText(this, L.t("Не удалось открыть приложение для выбора файла"), Toast.LENGTH_LONG).show();
+            }
         }).show();
     }
 
