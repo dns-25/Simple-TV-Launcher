@@ -1,10 +1,10 @@
 # Simple TV Launcher
 
-**English** | [Русский](README.ru.md) | [Українська](README.ua.md)
+**English** | [Русский](README.ru.md) | [Українська](README.ua.md) | [Tiếng Việt](README.vi.md)
 
-A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tiles, weather, quick settings. No AndroidX, just over 200 KB.
+A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tiles, weather, quick settings. No AndroidX.
 
-**Current source version: 1.9.** Interface languages: Russian, English and Ukrainian.
+**Current source version: 2.0.** Interface languages: Russian, English, Ukrainian and Vietnamese.
 
 <img width="1920" height="1080" alt="photo_1_2026-11-20_23-49-09" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />
 <img width="1920" height="1080" alt="photo_2_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/55f39c73-cec2-42e0-9300-83f936d00d95" />
@@ -94,7 +94,7 @@ keyPassword=...
 
 Never commit this file or any `.jks` file (they are listed in `.gitignore`).
 
-Tested on RockTek G2, Mecool KM2 Deluxe, Xiaomi TV A Pro 2026, Philips 50PUS8506/60. minSdk 24.
+Tested on RockTek G2, Mecool KM2 Deluxe, Xiaomi TV A Pro 2026, Philips 50PUS8506/60. minSdk 21.
 
 ## License
 MIT, see [LICENSE](LICENSE).
