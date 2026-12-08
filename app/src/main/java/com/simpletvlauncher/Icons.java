@@ -236,6 +236,24 @@ public final class Icons {
         c.save(); c.translate(x, y); c.scale(r * 0.85f, r * 0.85f);
         p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(0.13f);
         switch (type) {
+            case BLUETOOTH: case BLUETOOTH_CONNECTED: {
+                c.scale(0.965f, 0.965f);        // высота как у Ethernet
+                p.setStrokeWidth(0.19f);
+                PATH.reset();
+                PATH.moveTo(0, -0.93f); PATH.lineTo(0.56f, -0.46f); PATH.lineTo(-0.56f, 0.46f);
+                PATH.moveTo(0, -0.93f); PATH.lineTo(0, 0.93f); PATH.lineTo(0.56f, 0.46f); PATH.lineTo(-0.56f, -0.46f);
+                c.drawPath(PATH, p);
+                if (type == BLUETOOTH_CONNECTED) {      // точки-ромбы по бокам
+                    p.setStyle(Paint.Style.FILL);
+                    PATH.reset();
+                    for (int side = -1; side <= 1; side += 2) {
+                        float at = side * 0.82f, d = 0.21f;
+                        PATH.moveTo(at, -d); PATH.lineTo(at + d, 0); PATH.lineTo(at, d); PATH.lineTo(at - d, 0); PATH.close();
+                    }
+                    c.drawPath(PATH, p);
+                }
+                break;
+            }
             case BT_HEADPHONES:
                 RF.set(-0.75f,-0.85f,0.75f,0.75f); c.drawArc(RF,180,180,false,p);
                 RF.set(-0.85f,-0.05f,-0.48f,0.8f); c.drawRoundRect(RF,0.15f,0.15f,p);
@@ -253,7 +271,8 @@ public final class Icons {
                 c.drawCircle(-0.26f,0.28f,0.11f,p); c.drawCircle(0.26f,0.28f,0.11f,p);
                 p.setStyle(Paint.Style.FILL);
                 c.drawCircle(0.60f,-0.42f,0.075f,p); c.drawCircle(0.60f,-0.06f,0.075f,p);
-                c.drawCircle(0.42f,-0.24f,0.075f,p); c.drawCircle(0.78f,-0.24f,0.075f,p); break;
+                c.drawCircle(0.42f,-0.24f,0.075f,p); c.drawCircle(0.78f,-0.24f,0.075f,p);
+                c.drawCircle(0,-0.24f,0.075f,p); break;      // кнопка в центре
             case BT_KEYBOARD:
                 RF.set(-1,-0.6f,1,0.6f); c.drawRoundRect(RF,0.16f,0.16f,p);
                 for(int i=0;i<5;i++) { c.drawPoint(-0.7f+i*0.35f,-0.25f,p); c.drawPoint(-0.7f+i*0.35f,0,p); }
@@ -296,35 +315,9 @@ public final class Icons {
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
         switch (type) {
-            case BT_GAMEPAD: case BT_REMOTE:
+            case BT_GAMEPAD: case BT_REMOTE: case BT_HEADPHONES: case BT_SPEAKER: case BT_KEYBOARD: case BT_MOUSE:
+            case BLUETOOTH: case BLUETOOTH_CONNECTED:
                 accessoryBitmap(c, type, cx, cy, r, p, color); break;
-            case BT_HEADPHONES: case BT_SPEAKER: case BT_KEYBOARD: case BT_MOUSE:
-                accessory(c, type, cx, cy, r, p); break;
-            case BLUETOOTH: case BLUETOOTH_CONNECTED: {
-                r *= 0.82f; // высота как у Ethernet, без изменения области фокуса
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(r * 0.19f);
-                Path b = new Path();
-                b.moveTo(cx, cy - r * 0.93f);
-                b.lineTo(cx + r * 0.56f, cy - r * 0.46f);
-                b.lineTo(cx - r * 0.56f, cy + r * 0.46f);
-                b.moveTo(cx, cy - r * 0.93f);
-                b.lineTo(cx, cy + r * 0.93f);
-                b.lineTo(cx + r * 0.56f, cy + r * 0.46f);
-                b.lineTo(cx - r * 0.56f, cy - r * 0.46f);
-                c.drawPath(b, p);
-                p.setStyle(Paint.Style.FILL);
-                if (type == BLUETOOTH_CONNECTED) {
-                    b.reset();
-                    for (int side = -1; side <= 1; side += 2) {
-                        float x = cx + side * r * 0.82f, d = r * 0.21f;
-                        b.moveTo(x, cy - d); b.lineTo(x + d, cy);
-                        b.lineTo(x, cy + d); b.lineTo(x - d, cy); b.close();
-                    }
-                    c.drawPath(b, p);
-                }
-                break;
-            }
             case GEAR: {
                 if (gearBmp != null) {
                     float h2 = r * 1.9f;

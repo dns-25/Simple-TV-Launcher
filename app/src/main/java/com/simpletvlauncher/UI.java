@@ -28,11 +28,6 @@ public final class UI {
         start(c, new android.content.Intent(action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
-    /** Системное окно с нуля: если оно уже было открыто, его задача сбрасывается и показывается главный экран, а не последняя страница. */
-    public static void actionFresh(Context c, String action) {
-        start(c, new android.content.Intent(action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
-    }
-
     /** Множитель размера шрифта из настроек (1 — как было). */
     public static float fs = 1f;
 

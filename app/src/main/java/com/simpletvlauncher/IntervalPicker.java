@@ -114,6 +114,7 @@ final class IntervalPicker {
 
         // касание: провести вверх или вниз, либо нажать на верхнюю или нижнюю треть
         @Override public boolean onTouchEvent(MotionEvent e) {
+            if (!isEnabled()) return false;
             float y = e.getY(), notch = getHeight() * 0.13f;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:

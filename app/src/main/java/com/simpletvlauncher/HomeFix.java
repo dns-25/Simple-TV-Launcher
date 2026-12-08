@@ -20,7 +20,7 @@ final class HomeFix {
     /** Доступ нужен (включён хотя бы один из зависящих от него пунктов), но не получен. */
     static boolean needed(Context c) {
         Prefs p = new Prefs(c);
-        return !isOn(c) && (p.homeKey() || p.bootHome());
+        return !isOn(c) && (p.homeKey() || p.bootHome() || (p.offSec() > 0 && android.os.Build.VERSION.SDK_INT >= 28));
     }
 
     static void showHelp(final Context c, final Runnable onChanged) {
@@ -29,7 +29,8 @@ final class HomeFix {
                 + L.t("Внимание: если приложение установлено не через ADB, система может сама отключать этот переключатель. ")
                 + L.t("Чтобы доступ не слетал, установите приложение через ADB с помощью:\n")
                 + L.t("•  atvTools — вариант для смартфона;\n")
-                + L.t("•  ADB App Control — вариант для ПК.");
+                + L.t("•  ADB App Control — вариант для ПК.")
+                + "\n\n" + L.t("Этот же доступ нужен для выключения телевизора по таймеру.");
         String[] btns = isOn(c) ? new String[]{L.t("Открыть «Специальные возможности»"), L.t("Закрыть")}
                 : new String[]{L.t("Открыть «Специальные возможности»"), L.t("Скрыть это уведомление"), L.t("Закрыть")};
         GlassDialog.info(c, L.t("Доступ к спецвозможностям"), text, btns, i -> {
@@ -37,6 +38,7 @@ final class HomeFix {
                 Prefs p = new Prefs(c);
                 p.setHomeKey(false);
                 p.setBootHome(false);
+                p.setOffSec(0);
                 if (onChanged != null) onChanged.run();
                 return;
             }

@@ -13,8 +13,8 @@ final class LightWall {
 
     /** Выше этой яркости (0…255, уже с учётом затемнения) белый текст теряется. */
     private static final int BRIGHT = 165;
-    /** При затемнении от этого значения режим сам не включается. */
-    private static final int DIM_ENOUGH = 20;
+    /** При затемнении или виньетке от этого значения режим сам не включается. */
+    private static final int DIM_ENOUGH = 30;
 
     /** Места главного экрана на макете 1920 на 1080: погода с названием, капсула с часами, нижняя панель. */
     private static final int[][] AREAS = {{96, 60, 900, 340}, {1200, 60, 1824, 240}, {96, 830, 1050, 1030}};
@@ -29,7 +29,8 @@ final class LightWall {
         }
         int bg = p.bgMode();
         boolean picture = (bg == 1 && Bg.has(c)) || (bg == 2 && Bg.hasVideo(c));
-        UI.shade = picture && p.bgDim() < DIM_ENOUGH && p.wallLuma() * (100 - p.bgDim()) / 100 > BRIGHT;
+        // элементы стоят у краёв, а виньетка от 30 % их уже затемняет
+        UI.shade = picture && p.bgDim() < DIM_ENOUGH && p.vignette(false) < DIM_ENOUGH && p.wallLuma() * (100 - p.bgDim()) / 100 > BRIGHT;
     }
 
     /** Картинка легла на экран (с обрезкой по центру): запоминается яркость самого светлого из мест с элементами. */

@@ -124,7 +124,13 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
     @Override public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) { if (wantPlay) startWorker(); }
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) { fit(); }
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { killWorker(); return true; }
-    @Override public void onSurfaceTextureUpdated(SurfaceTexture st) {}
+    @Override public void onSurfaceTextureUpdated(SurfaceTexture st) {
+        Runnable r = firstFrame;
+        firstFrame = null;
+        if (r != null) r.run();
+    }
+
+    Runnable firstFrame;        // один раз, когда на экране появился первый кадр
 
     private final class Worker extends Thread {
         volatile boolean running = true, paused;

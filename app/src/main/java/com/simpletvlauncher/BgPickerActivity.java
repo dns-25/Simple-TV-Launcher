@@ -19,7 +19,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -35,10 +34,10 @@ import java.util.Map;
 import java.util.Set;
 
 /** Выбор картинки для фона из памяти устройства (через MediaStore) или системным выбором файла. */
-public class BgPickerActivity extends Activity {
+public class BgPickerActivity extends ScreenActivity {
     private static final int REQ_PERM = 3, REQ_PICK = 4, COLS = 4, LIMIT = 60;
 
-    private static class Img { Uri uri; String bucket, name; Bitmap thumb; }
+    private static class Img { Uri uri; String bucket, name; Bitmap thumb; boolean small; }
     private static class FileHandler { String label, packageName, action; }
 
     private Prefs prefs;
@@ -48,6 +47,9 @@ public class BgPickerActivity extends Activity {
     private final List<Img> all = new ArrayList<>();
     private String bucket = null;
     private boolean video;
+    private boolean saver;      // выбирают файл заставки, а не фон
+    private String icon;        // выбирают значок этого приложения (пакет)
+    private boolean wide;       // значок-баннер 16:9, а не квадрат
     /** Режим выбора папки с обоями для автосмены: вместо картинок показан список папок внутренней памяти. */
     private boolean folders;
     private static class Folder { String id, name; int n; }
@@ -57,32 +59,21 @@ public class BgPickerActivity extends Activity {
         super.onCreate(b);
         prefs = new Prefs(this);
         video = getIntent().getBooleanExtra("video", false);
+        saver = getIntent().getBooleanExtra("saver", false);
+        icon = getIntent().getStringExtra("icon");
+        wide = getIntent().getBooleanExtra("wide", false);
         folders = !video && getIntent().getBooleanExtra("folders", false);
         s = UI.scale(this);
-        int W = getResources().getDisplayMetrics().widthPixels, H = getResources().getDisplayMetrics().heightPixels;
         FrameLayout root = new FrameLayout(this);
-        root.addView(new BgView(this, prefs.settingsAccent()), new FrameLayout.LayoutParams(-1, -1));
-        TextView title = UI.text(this, folders ? L.t("Автосмена обоев: выберите папку") : video ? L.t("Фон: выберите видео (mp4)") : L.t("Фон: выберите изображение"), 54 * s, 0xFFFFFFFF, GlassView.MED);
-        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), Math.round(80 * s));
-        tl.leftMargin = Math.round(96 * s);
-        tl.topMargin = Math.round(50 * s);
-        root.addView(title, tl);
+        root.addView(new BgView(this, prefs.bgColor()), new FrameLayout.LayoutParams(-1, -1));
+        TextView title = UI.text(this, folders ? L.t("Автосмена обоев: выберите папку") : saver ? L.t("Заставка") : video ? L.t("Фон: выберите видео (mp4)") : L.t("Фон: выберите изображение"), 54 * s, 0xFFFFFFFF, GlassView.MED);
+        if (icon != null) title.setText(L.t(wide ? "Баннер 16:9" : "Квадратная 1:1"));
         sub = UI.text(this, folders ? L.t("Папка должна лежать во внутренней памяти устройства. Не удаляйте её, пока включена автосмена") : video ? L.t("Показаны недавние видео из памяти устройства") : L.t("Показаны недавние изображения из памяти устройства"), 26 * s, 0xA6FFFFFF, GlassView.REG);
-        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), Math.round(40 * s));
-        sl.leftMargin = Math.round(96 * s);
-        sl.topMargin = Math.round(132 * s);
-        root.addView(sub, sl);
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setClipChildren(false);
+        if (icon != null) sub.setText(OutlineText.centerDots(L.t("PNG, JPG или WebP · лишние края обрезаются по центру")));
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setClipChildren(false);
-        sv.addView(col, new ViewGroup.LayoutParams(-1, -2));
-        FrameLayout.LayoutParams svl = new FrameLayout.LayoutParams(Math.round(1760 * s), H - Math.round(190 * s));
-        svl.leftMargin = Math.round(80 * s);
-        svl.topMargin = Math.round(182 * s);
-        root.addView(sv, svl);
+        PageScroll.attach(root, title, sub, col);
         setContentView(root);
         LiquidGlass.watch(getWindow());
 
@@ -124,10 +115,10 @@ public class BgPickerActivity extends Activity {
 
     private void populateFolders() {
         col.removeAllViews();
-        if (!prefs.wpBucket().isEmpty()) {
+        if (!wp().wpBucket().isEmpty()) {
             GlassView off = row(L.t("Выключить автосмену"), Icons.IMAGE);
             off.setOnClickListener(v -> {
-                prefs.clearWpFolder();
+                wp().clearWpFolder();
                 Toast.makeText(this, L.t("Автосмена обоев выключена"), Toast.LENGTH_SHORT).show();
                 finish();
             });
@@ -139,22 +130,24 @@ public class BgPickerActivity extends Activity {
         if (folderList.isEmpty()) {
             TextView t = UI.text(this, L.t("Папки с изображениями не найдены"), 30 * s, 0x99FFFFFF, GlassView.REG);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.round(70 * s));
-            lp.leftMargin = Math.round(16 * s);
+            lp.leftMargin = Math.round(34 * s);
             col.addView(t, lp);
         } else {
             col.getChildAt(0).requestFocus();
         }
     }
 
+    private Prefs wp() { return saver ? prefs.forSaver() : prefs; }
+
     private void pickFolder(final Folder f) {
         if (f.n < 2) { Toast.makeText(this, L.t("В папке должно быть минимум 2 изображения"), Toast.LENGTH_SHORT).show(); return; }
         Toast.makeText(this, L.t("Применяю фон…"), Toast.LENGTH_SHORT).show();
+        final Prefs w = wp();
         Weather.IO.execute(() -> {
-            prefs.setWpFolder(f.id, f.name);
-            prefs.setBgMode(1);
-            SoftVideo.forget(this);
-            final boolean ok = Bg.wpNext(this, prefs);       // первые обои из папки ставятся сразу
-            if (!ok) prefs.clearWpFolder();
+            w.setWpFolder(f.id, f.name);
+            if (saver) prefs.setSaverType(1); else { prefs.setBgMode(1); SoftVideo.forget(this); }
+            final boolean ok = Bg.wpNext(this, w);       // первые обои из папки ставятся сразу
+            if (!ok) w.clearWpFolder();
             runOnUiThread(() -> {
                 Toast.makeText(this, ok ? L.t("Автосмена обоев включена") : L.t("Не удалось прочитать файл"), Toast.LENGTH_SHORT).show();
                 if (ok) finish();
@@ -178,13 +171,15 @@ public class BgPickerActivity extends Activity {
             final List<Img> res = new ArrayList<>();
             final Uri base = video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
             try (Cursor c = getContentResolver().query(base,
-                    new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME, MediaStore.MediaColumns.DISPLAY_NAME},
-                    null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")) {
+                    new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME, MediaStore.MediaColumns.DISPLAY_NAME, "width", "height"},
+                    icon == null ? null : MediaStore.MediaColumns.MIME_TYPE + " IN (?,?,?)", icon == null ? null : AppIcons.TYPES,
+                    MediaStore.MediaColumns.DATE_ADDED + " DESC")) {
                 while (c != null && c.moveToNext() && res.size() < 2000) {
                     Img i = new Img();
                     i.uri = ContentUris.withAppendedId(base, c.getLong(0));
                     i.bucket = c.getString(1) == null ? L.t("Без папки") : c.getString(1);
                     i.name = c.getString(2);
+                    i.small = Bg.small(c.getInt(3), c.getInt(4));
                     res.add(i);
                 }
             } catch (Throwable ignored) {}
@@ -206,24 +201,50 @@ public class BgPickerActivity extends Activity {
         return r;
     }
 
+    /** Кнопка в верхней строке: три такие вместе с зазорами занимают ширину сетки картинок. */
+    private GlassView button(LinearLayout head, String label, int icon) {
+        GlassView r = new GlassView(this);
+        r.left = true;
+        r.label = label;
+        r.icon = icon;
+        r.radius = 40 * s;
+        r.focusScale = 1.03f;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.round(560 * s), Math.round(80 * s));
+        lp.rightMargin = Math.round(20 * s);
+        head.addView(r, lp);
+        return r;
+    }
+
     private void populate() {
         col.removeAllViews();
-        GlassView folder = row(L.t("Папка: ") + (bucket == null ? L.t("все") : bucket), Icons.LIST);
+        final LinearLayout head = new LinearLayout(this);
+        head.setClipChildren(false);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-2, Math.round(100 * s));
+        hp.leftMargin = Math.round(16 * s);
+        col.addView(head, hp);
+        GlassView folder = button(head, L.t("Папка: ") + (bucket == null ? L.t("все") : bucket), Icons.LIST);
         folder.setOnClickListener(v -> chooseBucket());
         Intent get = new Intent(Intent.ACTION_GET_CONTENT).setType(video ? "video/*" : "image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        if (icon != null) get.putExtra(Intent.EXTRA_MIME_TYPES, AppIcons.TYPES);
         if (get.resolveActivity(getPackageManager()) != null) {
-            GlassView sys = row(L.t("Системный выбор файла…"), Icons.IMAGE);
+            GlassView sys = button(head, L.t("Системный выбор файла…"), Icons.IMAGE);
             sys.setOnClickListener(v -> startActivityForResult(get, REQ_PICK));
         }
         GlassView openWith = row(L.t("Открыть с помощью…"), Icons.IMAGE);
         openWith.setOnClickListener(v -> chooseWithApp());
-        final int hdr = col.getChildCount();        // строки над картинками (папка, выбор файла)
+        final boolean big = icon == null && !video && prefs.hiResOnly();
+        if (icon == null && !video) {
+            GlassView hi = button(head, L.t("Только Full HD и крупнее") + ": " + L.t(big ? "Вкл" : "Выкл"), Icons.IMAGE);
+            final int at = head.getChildCount() - 1;
+            hi.setOnClickListener(v -> { prefs.setHiResOnly(!big); populate(); ((ViewGroup) col.getChildAt(0)).getChildAt(at).requestFocus(); });
+        }
+        final int hdr = col.getChildCount();        // строки настроек над картинками
         List<Img> shown = new ArrayList<>();
-        for (Img i : all) if (bucket == null || bucket.equals(i.bucket)) { shown.add(i); if (shown.size() >= LIMIT) break; }
+        for (Img i : all) if (!(big && i.small) && (bucket == null || bucket.equals(i.bucket))) { shown.add(i); if (shown.size() >= LIMIT) break; }
         if (shown.isEmpty()) {
             TextView t = UI.text(this, L.t("Изображения не найдены"), 30 * s, 0x99FFFFFF, GlassView.REG);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.round(70 * s));
-            lp.leftMargin = Math.round(16 * s);
+            lp.leftMargin = Math.round(34 * s);
             col.addView(t, lp);
             return;
         }
@@ -368,15 +389,25 @@ public class BgPickerActivity extends Activity {
     }
 
     private void choose(final Uri uri) {
+        if (icon != null) {
+            Weather.IO.execute(() -> {
+                final boolean ok = AppIcons.set(this, icon, wide, uri);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, L.t(ok ? "Иконка установлена" : "Не удалось прочитать файл"), Toast.LENGTH_SHORT).show();
+                    if (ok) finish();
+                });
+            });
+            return;
+        }
         Toast.makeText(this, L.t("Применяю фон…"), Toast.LENGTH_SHORT).show();
         Weather.IO.execute(() -> {
-            final boolean ok = video ? Bg.setVideo(this, uri) : Bg.setImage(this, uri);
-            if (ok) prefs.setBgMode(video ? 2 : 1);
+            final boolean ok = saver ? Bg.setSaver(this, uri, video) : video ? Bg.setVideo(this, uri) : Bg.setImage(this, uri);
+            if (ok && !saver) prefs.setBgMode(video ? 2 : 1);
             runOnUiThread(() -> {
-                Toast.makeText(this, ok ? L.t("Фон установлен") : L.t("Не удалось прочитать файл"), Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, ok ? L.t(saver ? "Заставка установлена" : "Фон установлен") : L.t("Не удалось прочитать файл"), Toast.LENGTH_SHORT).show();
                 if (ok) {
-                    if (!video) SoftVideo.forget(this);
-                    if (video) SoftVideo.request(this, f -> { });       // размытый кадр для меню считается один раз, сразу при выборе
+                    if (!video && !saver) SoftVideo.forget(this);
+                    if (video && !saver) SoftVideo.request(this, f -> { });       // размытый кадр для меню считается один раз, сразу при выборе
                     finish();
                 }
             });

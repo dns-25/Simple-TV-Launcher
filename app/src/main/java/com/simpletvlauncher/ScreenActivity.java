@@ -1,0 +1,45 @@
+package com.simpletvlauncher;
+
+import android.app.Activity;
+import android.content.res.Configuration;
+import android.os.Bundle;
+import android.util.DisplayMetrics;
+
+/**
+ * Основа всех экранов, кроме рабочего стола (у того своя такая же проверка). Масштаб считается один раз при создании,
+ * а смену разрешения и плотности экраны по манифесту обрабатывают сами — поэтому после неё экран строится заново.
+ */
+public class ScreenActivity extends Activity {
+    private String builtFor;
+
+    private String screen() {
+        DisplayMetrics m = getResources().getDisplayMetrics(), r = new DisplayMetrics();
+        try { getWindowManager().getDefaultDisplay().getRealMetrics(r); } catch (Throwable t) { r = m; }
+        return m.widthPixels + "x" + m.heightPixels + " " + r.widthPixels + "x" + r.heightPixels + " " + m.densityDpi;
+    }
+
+    @Override protected void onPostCreate(Bundle b) {
+        super.onPostCreate(b);
+        builtFor = screen();
+    }
+
+    @Override public void onConfigurationChanged(Configuration cfg) {
+        super.onConfigurationChanged(cfg);
+        rescale();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        rescale();      // разрешение могли сменить, пока экран был закрыт другим
+    }
+
+    private void rescale() {
+        if (builtFor == null || isFinishing() || builtFor.equals(screen())) return;
+        builtFor = null;
+        beforeRescale();
+        recreate();
+    }
+
+    /** Экран запоминает, что открыто, чтобы после перестроения вернуться туда же. */
+    void beforeRescale() {}
+}
