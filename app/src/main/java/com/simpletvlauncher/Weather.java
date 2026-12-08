@@ -247,36 +247,58 @@ public final class Weather {
         IO.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    JSONObject root = new JSONObject(WeatherProviders.http("https://ipapi.co/json/", null));
-                    if (root.optBoolean("error")) throw new Exception(root.optString("reason", "IP lookup failed"));
-                    Object latValue = root.opt("latitude"), lonValue = root.opt("longitude");
-                    if (!(latValue instanceof Number) || !(lonValue instanceof Number)) throw new Exception("Coordinates missing");
-                    double lat = ((Number) latValue).doubleValue(), lon = ((Number) lonValue).doubleValue();
-                    if (Double.isNaN(lat) || Double.isInfinite(lat) || lat < -90 || lat > 90
-                            || Double.isNaN(lon) || Double.isInfinite(lon) || lon < -180 || lon > 180)
-                        throw new Exception("Invalid coordinates");
-                    String city = root.optString("city", "").trim();
-                    String region = root.optString("region", "").trim();
-                    String country = root.optString("country_name", "").trim();
-                    if (city.isEmpty()) city = region.isEmpty() ? country : region;
-                    if (city.isEmpty()) throw new Exception("Location name missing");
-                    StringBuilder details = new StringBuilder();
-                    if (!region.isEmpty() && !region.equals(city)) details.append(region);
-                    if (!country.isEmpty() && !country.equals(city) && !country.equals(region)) {
-                        if (details.length() > 0) details.append(", ");
-                        details.append(country);
-                    }
-                    Place place = new Place();
-                    place.name = city;
-                    place.region = details.toString();
-                    place.lat = lat;
-                    place.lon = lon;
+                    final Place place = locateIp();
                     UI.post(new Runnable() { @Override public void run() { cb.ok(place); } });
                 } catch (final Exception e) {
                     android.util.Log.w("GlassWeather", "IP location lookup failed", e);
-                    UI.post(new Runnable() { @Override public void run() { cb.fail(L.t("Не удалось определить регион по публичному IP")); } });
+                    UI.post(new Runnable() { @Override public void run() {
+                        cb.fail(L.t("Не удалось определить регион по публичному IP"));
+                    } });
                 }
             }
         });
+    }
+
+    private static Place locateIp() throws Exception {
+        try {
+            return ipLocation("https://ipwho.is/", true);
+        } catch (Exception first) {
+            android.util.Log.w("GlassWeather", "Primary IP lookup failed; trying fallback", first);
+            try {
+                return ipLocation("https://ipapi.co/json/", false);
+            } catch (Exception fallback) {
+                fallback.addSuppressed(first);
+                throw fallback;
+            }
+        }
+    }
+
+    private static Place ipLocation(String url, boolean whoIs) throws Exception {
+        JSONObject root = new JSONObject(WeatherProviders.http(url, null, 6000, 10000));
+        if (whoIs && !root.optBoolean("success")) throw new Exception(root.optString("message", "IP lookup failed"));
+        if (!whoIs && root.optBoolean("error")) throw new Exception(root.optString("reason", "IP lookup failed"));
+        Object latValue = root.opt("latitude"), lonValue = root.opt("longitude");
+        if (!(latValue instanceof Number) || !(lonValue instanceof Number)) throw new Exception("Coordinates missing");
+        double lat = ((Number) latValue).doubleValue(), lon = ((Number) lonValue).doubleValue();
+        if (Double.isNaN(lat) || Double.isInfinite(lat) || lat < -90 || lat > 90
+                || Double.isNaN(lon) || Double.isInfinite(lon) || lon < -180 || lon > 180)
+            throw new Exception("Invalid coordinates");
+        String city = root.optString("city", "").trim();
+        String region = root.optString("region", "").trim();
+        String country = root.optString("country_name", root.optString("country", "")).trim();
+        if (city.isEmpty()) city = region.isEmpty() ? country : region;
+        if (city.isEmpty()) throw new Exception("Location name missing");
+        StringBuilder details = new StringBuilder();
+        if (!region.isEmpty() && !region.equals(city)) details.append(region);
+        if (!country.isEmpty() && !country.equals(city) && !country.equals(region)) {
+            if (details.length() > 0) details.append(", ");
+            details.append(country);
+        }
+        Place place = new Place();
+        place.name = city;
+        place.region = details.toString();
+        place.lat = lat;
+        place.lon = lon;
+        return place;
     }
 }
