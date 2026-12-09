@@ -186,6 +186,7 @@ public class SettingsActivity extends ScreenActivity {
         divider();
         toggle(L.t("Кнопка поиска"), prefs::showSearchBtn, prefs::setShowSearchBtn);
         toggle(L.t("Кнопка выбора источника сигнала"), prefs::showSourceBtn, prefs::setShowSourceBtn);
+        toggle(L.t("Ряд источников сигнала на главном экране"), prefs::showInputsRow, prefs::setShowInputsRow);
         toggle(L.t("Значок VPN"), prefs::showVpnBtn, prefs::setShowVpnBtn);
         toggle(L.t("Значок Bluetooth"), prefs::showBluetoothBtn, prefs::setShowBluetoothBtn);
         toggle(L.t("Значок сети"), prefs::showNetBtn, prefs::setShowNetBtn);
