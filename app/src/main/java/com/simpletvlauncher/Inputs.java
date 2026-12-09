@@ -10,11 +10,11 @@ final class Inputs {
     private Inputs() {}
 
     static final class Entry {
-        final String id, label;
+        final String id, label, subtitle;
         final String port;      // что запоминать для автопереключения: у входа CEC-устройства это сам порт, он не пропадает, когда устройство выключено
         final int kind;         // значок: Icons.SRC_*
 
-        Entry(String id, String port, String label, int kind) { this.id = id; this.port = port; this.label = label; this.kind = kind; }
+        Entry(String id, String port, String label, int kind, String subtitle) { this.id = id; this.port = port; this.label = label; this.kind = kind; this.subtitle = subtitle; }
     }
 
     /** Вызывать с главного или фонового потока; пустой список, если входов нет (приставка). */
@@ -71,7 +71,10 @@ final class Inputs {
                 for (android.media.tv.TvInputInfo i : all) ids.add(i.getId());
                 for (android.media.tv.TvInputInfo i : found) {
                     String lb = inputLabel.get(i.getId()), parent = i.getParentId();
-                    res.add(new Entry(i.getId(), parent != null && ids.contains(parent) ? parent : i.getId(), lb, sourceIcon(i, lb)));
+                    int kind = sourceIcon(i, lb);
+                    String subtitle = kind == Icons.SRC_HDMI
+                            ? hdmiSubtitle(c, tm, i, lb, labelById.get(i.getId()), labelById.get(parent)) : null;
+                    res.add(new Entry(i.getId(), parent != null && ids.contains(parent) ? parent : i.getId(), lb, kind, subtitle));
                 }
             }
         } catch (Throwable ignored) {}
@@ -113,6 +116,31 @@ final class Inputs {
         if (cs == null || cs.length() == 0) { try { cs = in.loadLabel(c); } catch (Throwable ignored) {} }
         String s = cs == null ? "" : cs.toString().trim();
         return s.equalsIgnoreCase("null") ? "" : s;
+    }
+
+    private static String hdmiSubtitle(Context c, android.media.tv.TvInputManager manager, android.media.tv.TvInputInfo input,
+                                String portLabel, String reportedLabel, String parentLabel) {
+        String parentId = input.getParentId();
+        if (parentId != null && !reportedLabel.equalsIgnoreCase(parentLabel)
+                && !reportedLabel.matches("(?i)(Playback|Recorder|Tuner|Device)_?[0-9]+")
+                && !reportedLabel.isEmpty() && !reportedLabel.equalsIgnoreCase(portLabel)) {
+            return reportedLabel;
+        }
+        String custom = customInputSubtitle(c, input, portLabel);
+        if (custom != null || parentId == null) return custom;
+        return customInputSubtitle(c, manager.getTvInputInfo(parentId), portLabel);
+    }
+
+    private static String customInputSubtitle(Context c, android.media.tv.TvInputInfo input, String portLabel) {
+        if (input == null) return null;
+        try {
+            CharSequence label = input.loadCustomLabel(c);
+            if (label == null) return null;
+            String name = label.toString().trim();
+            return name.isEmpty() || name.equalsIgnoreCase("null") || name.equalsIgnoreCase(portLabel) ? null : name;
+        } catch (SecurityException e) {
+            return null;
+        }
     }
 
     /** Значок по типу разъёма; если система тип не сообщает (OTHER) — по названию. */
