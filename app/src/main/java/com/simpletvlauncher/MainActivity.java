@@ -302,9 +302,9 @@ public class MainActivity extends Activity {
         Frost.bg = bg;
         root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
         saver = new Saver(this, root, new Saver.Host() {
-            @Override public void starting() { liquid.hold(true); }      // стеклянная пластина лежит поверх окна и перекрыла бы заставку
+            @Override public void starting() { liquid.hold(true); bg.setHomeResumed(false); }      // стеклянная пластина лежит поверх окна и перекрыла бы заставку
             @Override public void covered() { MainActivity.this.video.stop(); }
-            @Override public void restore() { liquid.hold(false); applyBackground(); }
+            @Override public void restore() { liquid.hold(false); applyBackground(); bg.setHomeResumed(resumed); }
             @Override public boolean blocked() { return saverBlocked(); }
             @Override public void hold() { MainActivity.this.video.pause(); }
         }, false);
@@ -483,6 +483,7 @@ public class MainActivity extends Activity {
         if (L.version != langV || screenChanged() || fsBuilt != UI.fs || tkBuilt != prefs.titleK() || shapeBuilt != prefs.tileShape() || ck != prefs.clockK()) { recreate(); return; }      // сменили язык, размер шрифта, форму плиток или разрешение — экран строится заново
         resumed = true;
         onScreen = this;
+        bg.setHomeResumed(saver.covering == null);
         if (saver != null && hasWindowFocus()) saver.arm();
         h.removeCallbacks(forgetReturn);        // стол снова на экране: запомненное приложение скоро забывается
         if (returnPkg != null) h.postDelayed(forgetReturn, FORGET_MS);
@@ -603,6 +604,7 @@ public class MainActivity extends Activity {
         if (bluetooth != null) bluetooth.stop();
         resumed = false;
         if (onScreen == this) onScreen = null;
+        bg.setHomeResumed(false);
         video.pause();
         h.removeCallbacks(netPoll);
         h.removeCallbacks(lateResume);
@@ -1403,11 +1405,13 @@ public class MainActivity extends Activity {
     /** Режим фона: 1 картинка, 2 видео, 3 сплошной цвет. Без файла — сплошной цвет. */
     private void applyBackground() {
         if (saver.covering != null) return;      // под заставкой фоновое видео не запускается
-        int mode = prefs.bgMode();
+        int selectedMode = prefs.bgMode();
+        int mode = selectedMode;
         if (mode == 1 && !Bg.has(this)) mode = Prefs.BG_SOLID;
         if (mode == 2 && !Bg.hasVideo(this)) mode = Prefs.BG_SOLID;
         bg.setMode(mode);
         bg.setAccent(prefs.bgColor());
+        bg.setGradientDrift(selectedMode == Prefs.BG_SOLID && prefs.animateGradient());
         if (mode == 2) {
             video.setVisibility(View.VISIBLE);
             video.setSource(Bg.videoFile(this));

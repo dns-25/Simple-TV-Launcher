@@ -282,6 +282,7 @@ public class SettingsActivity extends ScreenActivity {
         if (mode == Prefs.BG_SOLID) {
             row(L.t("Цвет фона"), () -> L.t(Prefs.SOLID_NAMES[prefs.solid()]), this::askSolid);
             vignetteSlider(true);
+            toggle(L.t("Анимация градиента"), prefs::animateGradient, prefs::setAnimateGradient);
         } else if (mode == 1) {
             row(L.t("Выбрать изображение"), () -> Bg.has(this) ? L.t("задано") : L.t("не задано"), this::askImageSource);
             wpRows();
