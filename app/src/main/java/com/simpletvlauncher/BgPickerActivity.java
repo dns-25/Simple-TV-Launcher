@@ -55,11 +55,11 @@ public class BgPickerActivity extends ScreenActivity {
         saver = getIntent().getBooleanExtra("saver", false);
         icon = getIntent().getStringExtra("icon");
         wide = getIntent().getBooleanExtra("wide", false);
-        folders = !video && getIntent().getBooleanExtra("folders", false);
+        folders = getIntent().getBooleanExtra("folders", false);
         s = UI.scale(this);
         FrameLayout root = new FrameLayout(this);
         root.addView(new BgView(this, prefs.bgColor()), new FrameLayout.LayoutParams(-1, -1));
-        TextView title = UI.text(this, folders ? L.t("Автосмена обоев: выберите папку") : saver ? L.t("Заставка") : video ? L.t("Фон: выберите видео (mp4)") : L.t("Фон: выберите изображение"), 54 * s, 0xFFFFFFFF, GlassView.MED);
+        TextView title = UI.text(this, folders ? L.t(video ? "Автосмена видео: выберите папку" : "Автосмена обоев: выберите папку") : saver ? L.t("Заставка") : video ? L.t("Фон: выберите видео (mp4)") : L.t("Фон: выберите изображение"), 54 * s, 0xFFFFFFFF, GlassView.MED);
         if (icon != null) title.setText(L.t(wide ? "Баннер 16:9" : "Квадратная 1:1"));
         sub = UI.text(this, folders ? L.t("Папка должна лежать во внутренней памяти устройства. Не удаляйте её, пока включена автосмена") : video ? L.t("Показаны недавние видео из памяти устройства") : L.t("Показаны недавние изображения из памяти устройства"), 26 * s, 0xA6FFFFFF, GlassView.REG);
         if (icon != null) sub.setText(OutlineText.centerDots(L.t("PNG, JPG или WebP · лишние края обрезаются по центру")));
@@ -85,7 +85,7 @@ public class BgPickerActivity extends ScreenActivity {
     private void loadFolders() {
         Weather.IO.execute(() -> {
             java.util.LinkedHashMap<String, Folder> m = new java.util.LinkedHashMap<>();
-            try (Cursor c = getContentResolver().query(Bg.imagesUri(),
+            try (Cursor c = getContentResolver().query(video ? Bg.videosUri() : Bg.imagesUri(),
                     new String[]{MediaStore.MediaColumns.BUCKET_ID, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME}, null, null, null)) {
                 while (c != null && c.moveToNext()) {
                     String id = c.getString(0);
@@ -112,7 +112,7 @@ public class BgPickerActivity extends ScreenActivity {
             GlassView off = row(L.t("Выключить автосмену"), Icons.IMAGE);
             off.setOnClickListener(v -> {
                 wp().clearWpFolder();
-                Toast.makeText(this, L.t("Автосмена обоев выключена"), Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, L.t(video ? "Автосмена видео выключена" : "Автосмена обоев выключена"), Toast.LENGTH_SHORT).show();
                 finish();
             });
         }
@@ -121,7 +121,7 @@ public class BgPickerActivity extends ScreenActivity {
             r.setOnClickListener(v -> pickFolder(f));
         }
         if (folderList.isEmpty()) {
-            TextView t = UI.text(this, L.t("Папки с изображениями не найдены"), 30 * s, 0x99FFFFFF, GlassView.REG);
+            TextView t = UI.text(this, L.t(video ? "Папки с видео не найдены" : "Папки с изображениями не найдены"), 30 * s, 0x99FFFFFF, GlassView.REG);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.round(70 * s));
             lp.leftMargin = Math.round(34 * s);
             col.addView(t, lp);
@@ -133,16 +133,22 @@ public class BgPickerActivity extends ScreenActivity {
     private Prefs wp() { return saver ? prefs.forSaver() : prefs; }
 
     private void pickFolder(final Folder f) {
-        if (f.n < 2) { Toast.makeText(this, L.t("В папке должно быть минимум 2 изображения"), Toast.LENGTH_SHORT).show(); return; }
+        if (f.n < 2) { Toast.makeText(this, L.t(video ? "В папке должно быть минимум 2 видео" : "В папке должно быть минимум 2 изображения"), Toast.LENGTH_SHORT).show(); return; }
         Toast.makeText(this, L.t("Применяю фон…"), Toast.LENGTH_SHORT).show();
         final Prefs w = wp();
+        final int type = video ? 2 : 1, before = saver ? prefs.saverType() : prefs.bgMode();
         Weather.IO.execute(() -> {
+            // тип фона выбирается раньше папки: у картинок и у видео записи о папке разные
+            if (saver) prefs.setSaverType(type); else prefs.setBgMode(type);
             w.setWpFolder(f.id, f.name);
-            if (saver) prefs.setSaverType(1); else { prefs.setBgMode(1); SoftVideo.forget(this); }
+            if (!video && !saver) SoftVideo.forget(this);
             final boolean ok = Bg.wpNext(this, w);       // первые обои из папки ставятся сразу
-            if (!ok) w.clearWpFolder();
+            if (!ok) {
+                w.clearWpFolder();
+                if (saver) prefs.setSaverType(before); else prefs.setBgMode(before);
+            }
             runOnUiThread(() -> {
-                Toast.makeText(this, ok ? L.t("Автосмена обоев включена") : L.t("Не удалось прочитать файл"), Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, ok ? L.t(video ? "Автосмена видео включена" : "Автосмена обоев включена") : L.t("Не удалось прочитать файл"), Toast.LENGTH_SHORT).show();
                 if (ok) finish();
             });
         });

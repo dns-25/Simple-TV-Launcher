@@ -2,6 +2,7 @@ package com.simpletvlauncher;
 
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -43,11 +44,18 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), shine = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF box = new RectF(), ring = new RectF();
+    private final Matrix gradientMatrix = new Matrix();
+    private final Shader fillGradient = new LinearGradient(0, 0, 0, 1f, 0x3DFFFFFF, 0x12FFFFFF, Shader.TileMode.CLAMP);
+    private final Shader shineGradient = new LinearGradient(0, 0, 0, 0.45f, 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
     private final int[] at = new int[2];
     private final ViewGroup host;
     private final float inset, unit;
     private double damping = DAMPING[1];    // затухание текущего перелёта
-    private float radius;
+    private float width, height, radius;
+    private float fromWidth, fromHeight, fromRadius;
+    private float targetWidth, targetHeight, targetRadius;
+    private float shapeProgress = 1f, shapeTime;
+    private double shapeDamping;
     private int accent;                 // 0 — обычное белое стекло
     private View target;
     private int targetLeft, targetTop;
@@ -81,6 +89,8 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         this.host = host;
         unit = UI.scale(host.getContext());
         inset = 12 * unit;              // место под свечение вокруг пластины
+        fill.setShader(fillGradient);
+        shine.setShader(shineGradient);
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(Math.max(1.5f, 3 * unit));
         rim.setColor(RIM);
@@ -108,19 +118,9 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         int w = g.getWidth(), h = g.getHeight();
         // Кнопки капсулы сохраняют размер кольца и при перемещении (solidFocus выключен).
         float scale = g.floating && (g.solidFocus || g.plain) && w == h ? 0.96f : g.liquidScale();
-        // размер и скругление меняются сразу, пружинит только положение
-        int bw = Math.round(w * scale + 2 * inset), bh = Math.round(h * scale + 2 * inset);
-        float rr = Math.min(g.radius * scale, Math.min(w, h) * scale / 2f);
-        if (bw != getWidth() || bh != getHeight()) {
-            layout(0, 0, bw, bh);
-            invalidate();
-        }
-        if (Math.abs(rr - radius) > 0.5f) {
-            radius = rr;
-            invalidate();
-        }
         g.getLocationInWindow(at);
         float x = at[0] + (w / 2f + g.focusOffset()) * g.getScaleX(), y = at[1] + h * g.getScaleY() / 2f;
+        boolean snapShape = g.instantFocus || !shown;
         if (g.instantFocus) {
             stop(); offX = offY = 0; shown = true;
             animate().cancel(); setAlpha(1f);
@@ -131,9 +131,9 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
             animate().cancel();
             animate().alpha(1f).setDuration(FADE_IN).start();
         } else if (g != target) {       // выделение перешло дальше: скорость пружины сохраняется
-            // при быстром листании стекло не копит отставание: дальше, чем на один элемент, оно не остаётся
-            offX = Math.max(-w, Math.min(w, cx - x));
-            offY = Math.max(-h, Math.min(h, cy - y));
+            // Начинаем с текущей позиции стекла, даже если новый элемент меньше или находится далеко.
+            offX = cx - x;
+            offY = cy - y;
             start();
         } else if ((g.getLeft() != targetLeft || g.getTop() != targetTop)    // плитку переставили
                 && g.getTranslationX() == 0 && g.getTranslationY() == 0) {   // переезжающую стекло и так сопровождает
@@ -144,10 +144,65 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         target = g;
         targetLeft = g.getLeft();
         targetTop = g.getTop();
+        setTargetShape(w * scale, h * scale, Math.min(g.radius, Math.min(w, h) / 2f) * scale, snapShape);
+        placeOverlay(x, y);
+    }
+
+    private void setTargetShape(float w, float h, float r, boolean snap) {
+        if (w == targetWidth && h == targetHeight && r == targetRadius && (!snap || shapeProgress == 1f)) return;
+        targetWidth = w;
+        targetHeight = h;
+        targetRadius = r;
+        if (snap) {
+            shapeProgress = 1f;
+            setShape(w, h, r);
+        } else {
+            // Если фокус снова ушёл, продолжаем с геометрии уже нарисованной рамки.
+            fromWidth = width;
+            fromHeight = height;
+            fromRadius = radius;
+            shapeTime = 0f;
+            shapeProgress = 0f;
+            start();
+            shapeDamping = damping;
+        }
+        layoutOverlay();
+    }
+
+    private void advanceShape(float dt) {
+        if (shapeProgress == 1f) return;
+        shapeTime += dt;
+        float remaining = spring(1f, 0f, shapeTime, shapeDamping)[0];
+        shapeProgress = remaining <= 0.001f ? 1f : 1f - remaining;
+        setShape(lerp(fromWidth, targetWidth, shapeProgress),
+                lerp(fromHeight, targetHeight, shapeProgress),
+                lerp(fromRadius, targetRadius, shapeProgress));
+        if (shapeProgress == 1f) layoutOverlay();
+    }
+
+    private static float lerp(float from, float to, float progress) {
+        return progress == 1f ? to : from + (to - from) * progress;
+    }
+
+    private void setShape(float w, float h, float r) {
+        width = w;
+        height = h;
+        radius = r;
+        invalidate();
+    }
+
+    private void layoutOverlay() {
+        // Слой вмещает начальный и конечный контур. Меняем его размер только на границах перелёта.
+        int w = (int) Math.ceil(Math.max(width, targetWidth) + 2 * inset);
+        int h = (int) Math.ceil(Math.max(height, targetHeight) + 2 * inset);
+        if (w != getWidth() || h != getHeight()) layout(0, 0, w, h);
+    }
+
+    private void placeOverlay(float x, float y) {
         cx = x + offX;
         cy = y + offY;
-        setTranslationX(cx - bw / 2f);
-        setTranslationY(cy - bh / 2f);
+        setTranslationX(cx - getWidth() / 2f);
+        setTranslationY(cy - getHeight() / 2f);
     }
 
     private void start() {
@@ -219,17 +274,19 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         velX = x[1];
         offY = y[0];
         velY = y[1];
-        if (rest(x) && rest(y)) {
+        advanceShape(dt);
+        boolean positionSettled = rest(x) && rest(y);
+        if (positionSettled) {
             offX = offY = 0;
-            stop();
-        } else Choreographer.getInstance().postFrameCallback(this);
+            velX = velY = 0;
+        }
+        if (positionSettled && shapeProgress == 1f) stop();
+        else Choreographer.getInstance().postFrameCallback(this);
         if (target != null) {
-            cx = (target.getWidth() / 2f + ((GlassView) target).focusOffset()) * target.getScaleX();
             target.getLocationInWindow(at);
-            cx += at[0] + offX;
-            cy = at[1] + target.getHeight() * target.getScaleY() / 2f + offY;
-            setTranslationX(cx - getWidth() / 2f);
-            setTranslationY(cy - getHeight() / 2f);
+            float centerX = at[0] + (target.getWidth() / 2f + ((GlassView) target).focusOffset()) * target.getScaleX();
+            float centerY = at[1] + target.getHeight() * target.getScaleY() / 2f;
+            placeOverlay(centerX, centerY);
         }
     }
 
@@ -249,14 +306,14 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         super.onDetachedFromWindow();
     }
 
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-        fill.setShader(new LinearGradient(0, 0, 0, h, 0x3DFFFFFF, 0x12FFFFFF, Shader.TileMode.CLAMP));
-        shine.setShader(new LinearGradient(0, 0, 0, h * 0.45f, 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-    }
-
     @Override protected void onDraw(Canvas c) {
-        int w = getWidth(), h = getHeight();
-        box.set(inset, inset, w - inset, h - inset);
+        float left = (getWidth() - width) / 2f, top = (getHeight() - height) / 2f;
+        box.set(left, top, left + width, top + height);
+        float gradientTop = top - inset, gradientHeight = height + 2 * inset;
+        gradientMatrix.setScale(1f, gradientHeight);
+        gradientMatrix.postTranslate(0f, gradientTop);
+        fillGradient.setLocalMatrix(gradientMatrix);
+        shineGradient.setLocalMatrix(gradientMatrix);
         int rgb = (accent != 0 ? accent : UI.shade ? 0 : 0xFFFFFF) & 0xFFFFFF;      // на светлых обоях ореол тёмный
         int alpha = accent != 0 ? ACCENT_GLOW_ALPHA : GLOW_ALPHA;
         float step = inset / GLOW_RINGS;
@@ -270,7 +327,7 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         }
         c.drawRoundRect(box, radius, radius, fill);
         c.save();
-        c.clipRect(0, 0, w, h * 0.45f);
+        c.clipRect(box.left, box.top, box.right, gradientTop + gradientHeight * 0.45f);
         c.drawRoundRect(box, radius, radius, shine);
         c.restore();
         c.drawRoundRect(box, radius, radius, rim);

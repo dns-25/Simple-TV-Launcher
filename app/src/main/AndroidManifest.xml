@@ -66,6 +66,20 @@
                 android:resource="@xml/home_key_service" />
         </service>
 
+        <!-- Невидимая кнопка «включить заставку сейчас» для других программ (TvQuickActions и т. п.) -->
+        <activity
+            android:name=".SaverNowActivity"
+            android:exported="true"
+            android:label="@string/saver_now_label"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="com.simpletvlauncher.action.SCREENSAVER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".WeatherActivity"
             android:exported="false"

@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -25,7 +26,7 @@ import java.util.Locale;
  * пока на экране сам рабочий стол: поверх других приложений ничего не включается. Из настроек она же показывается для проверки.
  */
 final class Saver {
-    private static final int FADE_IN = 900, FADE_OUT = 450;
+    private static final int FADE_IN = 900, FADE_OUT = 450, DIM_MS = 1500;
     /** Сколько ждать первый кадр видео: затем фон освобождает декодер, а ещё позже заставка показывается как есть. */
     private static final int FREE_DECODER_MS = 2500, GIVE_UP_MS = 7000;
 
@@ -41,7 +42,8 @@ final class Saver {
     private boolean appeared;
     private int swallow;    // клавиша, убравшая заставку: её отпускание тоже никуда не идёт
     private final Runnable show = this::show;
-    private final Runnable off = HomeKeyService::lock;
+    private final Runnable off = this::powerOff;
+    private View dim;       // чёрная завеса, которой заставка гаснет перед выключением ТВ
     private final Runnable rotate = this::rotate;
     private final Runnable appear = this::appear;
     private final Runnable freeDecoder;
@@ -85,6 +87,32 @@ final class Saver {
     private void cancel() {
         h.removeCallbacks(show);
         h.removeCallbacks(off);
+        undim();
+    }
+
+    private void undim() {
+        View d = dim;
+        dim = null;
+        if (d == null) return;
+        d.animate().cancel();
+        if (d.getParent() instanceof ViewGroup) ((ViewGroup) d.getParent()).removeView(d);
+    }
+
+    /** Заставка плавно гаснет до чёрного, и только потом экран выключается: резкое выключение пугало. */
+    private void powerOff() {
+        final FrameLayout v = view;
+        if (v == null || !appeared || dim != null) { HomeKeyService.lock(); return; }
+        final View d = new View(a);
+        d.setBackgroundColor(0xFF000000);
+        d.setAlpha(0f);
+        v.addView(d, new FrameLayout.LayoutParams(-1, -1));
+        dim = d;
+        if (video != null) video.pause();
+        d.animate().alpha(1f).setDuration(DIM_MS).withEndAction(() -> {
+            if (dim != d) return;           // нажали клавишу: выключение отменено
+            HomeKeyService.lock();
+            h.postDelayed(() -> { if (dim == d) undim(); }, 800);   // к пробуждению заставка снова обычная
+        });
     }
 
     /** Экран ушёл или закрыт окном. */
@@ -140,7 +168,7 @@ final class Saver {
         });
         face.begin();           // минута до смены места отсчитывается с появления заставки
         // картинка, с которой заставка открылась, стоит полный интервал: смена сразу после появления выглядела мельканием
-        if (image != null && wp.wpActive()) h.postDelayed(rotate, wp.wpIntervalMs());
+        if ((image != null || video != null) && wp.wpActive()) h.postDelayed(rotate, wp.wpIntervalMs());
     }
 
     /** Картинка читается в фоне. Первая проявляет всю заставку, следующие сменяют друг друга плавно. */
@@ -178,18 +206,22 @@ final class Saver {
     // ---- автосмена картинки заставки: свои папка или тема и интервал ----
     private void schedule() {
         h.removeCallbacks(rotate);
-        if (image == null || !wp.wpActive()) return;
+        if ((image == null && video == null) || !wp.wpActive()) return;
         long every = wp.wpIntervalMs(), left = wp.wpLast() + every - System.currentTimeMillis();
         h.postDelayed(rotate, left <= 0 || left > every ? 0 : left);
     }
 
     private void rotate() {
         final ImageView at = image;
+        final VideoBg vat = video;
         Weather.IO.execute(() -> {
             final boolean changed = Bg.wpNext(a, wp);
             h.post(() -> {
-                if (at != image) return;        // заставку уже убрали
-                if (changed) load();
+                if (at != image || vat != video) return;        // заставку уже убрали
+                if (changed && video != null) {          // новый файл подхватывается на ходу: ролик начинается заново
+                    video.swapTo(Bg.saverFile(a, true));
+                    video.play();
+                } else if (changed) load();
                 schedule();
             });
         });
@@ -201,10 +233,11 @@ final class Saver {
         h.removeCallbacks(rotate);
         h.removeCallbacks(appear);
         h.removeCallbacks(freeDecoder);
+        undim();
         final FrameLayout old = view;
         final VideoBg v = video;
         boolean was = appeared;
-        if (was && image != null) prepareNext();
+        if (was && (image != null || v != null)) prepareNext();
         view = null;
         covering = null;
         video = null;

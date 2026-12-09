@@ -18,6 +18,16 @@ public class ScreenActivity extends Activity {
         return m.widthPixels + "x" + m.heightPixels + " " + r.widthPixels + "x" + r.heightPixels + " " + m.densityDpi;
     }
 
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (UI.anim == Prefs.ANIM_NONE) overridePendingTransition(0, 0);        // без анимаций экраны открываются сразу
+    }
+
+    @Override public void finish() {
+        super.finish();
+        if (UI.anim == Prefs.ANIM_NONE) overridePendingTransition(0, 0);
+    }
+
     @Override protected void onPostCreate(Bundle b) {
         super.onPostCreate(b);
         builtFor = screen();

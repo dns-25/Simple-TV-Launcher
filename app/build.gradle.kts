@@ -1,4 +1,4 @@
-import groovy.json.JsonSlurper
+﻿import groovy.json.JsonSlurper
 import java.io.ByteArrayOutputStream
 import java.util.Properties
 
@@ -13,8 +13,8 @@ val ksProps = Properties().apply {
     if (f.exists()) f.reader(Charsets.UTF_8).use { load(it) }
 }
 
-// Таблица переводов пишется в translations.json как [русский, английский, украинский], а в APK уезжает без русских фраз:
-// вместо них трёхбайтные ключи (младшие байты String.hashCode), читает это L.java.
+// РўР°Р±Р»РёС†Р° РїРµСЂРµРІРѕРґРѕРІ РїРёС€РµС‚СЃСЏ РІ translations.json РєР°Рє [СЂСѓСЃСЃРєРёР№, Р°РЅРіР»РёР№СЃРєРёР№, СѓРєСЂР°РёРЅСЃРєРёР№], Р° РІ APK СѓРµР·Р¶Р°РµС‚ Р±РµР· СЂСѓСЃСЃРєРёС… С„СЂР°Р·:
+// РІРјРµСЃС‚Рѕ РЅРёС… С‚СЂС‘С…Р±Р°Р№С‚РЅС‹Рµ РєР»СЋС‡Рё (РјР»Р°РґС€РёРµ Р±Р°Р№С‚С‹ String.hashCode), С‡РёС‚Р°РµС‚ СЌС‚Рѕ L.java.
 abstract class PackWords : DefaultTask() {
     @get:InputFile abstract val table: RegularFileProperty
     @get:OutputDirectory abstract val output: DirectoryProperty
@@ -22,7 +22,7 @@ abstract class PackWords : DefaultTask() {
     @TaskAction fun pack() {
         val rows = (JsonSlurper().parse(table.get().asFile, "UTF-8") as List<*>).map { row -> (row as List<*>).map { it as String } }
         val keys = rows.map { it[0].hashCode() and 0xFFFFFF }
-        check(keys.toSet().size == rows.size) { "translations.json: фраза записана дважды или у двух фраз совпал ключ" }
+        check(keys.toSet().size == rows.size) { "translations.json: С„СЂР°Р·Р° Р·Р°РїРёСЃР°РЅР° РґРІР°Р¶РґС‹ РёР»Рё Сѓ РґРІСѓС… С„СЂР°Р· СЃРѕРІРїР°Р» РєР»СЋС‡" }
         val bytes = ByteArrayOutputStream()
         bytes.write(rows.size shr 8)
         bytes.write(rows.size)
@@ -50,8 +50,8 @@ android {
         applicationId = "com.simpletvlauncher"
         minSdk = 24
         targetSdk = 34
-        versionCode = 33
-        versionName = "2.0"
+        versionCode = 48
+        versionName = "2.0.1"
     }
 
     signingConfigs {

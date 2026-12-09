@@ -50,6 +50,54 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
 
     private long lastMod;
 
+    private android.widget.ImageView ghost;
+    private Runnable ghostGiveUp;
+
+    /**
+     * Смена ролика без резкого скачка: последний кадр прежнего видео остаётся поверх и плавно растворяется,
+     * как только новое показало первый кадр. При выключенных анимациях — сразу.
+     */
+    public void swapTo(File f) {
+        if (file != null && f != null && file.equals(f) && file.lastModified() == lastMod) return;
+        android.view.ViewGroup parent = getParent() instanceof android.view.ViewGroup ? (android.view.ViewGroup) getParent() : null;
+        Bitmap snap = null;
+        if (UI.anim != Prefs.ANIM_NONE && parent != null && worker != null && !paused && isShown() && isAvailable() && getWidth() > 0 && getHeight() > 0) {
+            try { snap = getBitmap(getWidth() / 2, getHeight() / 2); } catch (Throwable ignored) {}
+        }
+        dropGhost();
+        setSource(f);
+        if (snap == null) return;
+        final android.widget.ImageView g = new android.widget.ImageView(getContext());
+        g.setImageBitmap(snap);
+        g.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        g.setFocusable(false);
+        parent.addView(g, parent.indexOfChild(this) + 1, new android.view.ViewGroup.LayoutParams(-1, -1));
+        ghost = g;
+        firstFrame = () -> fadeGhost(g);
+        ghostGiveUp = () -> fadeGhost(g);
+        postDelayed(ghostGiveUp, 4000);        // новое видео не запустилось — кадр всё равно уходит
+    }
+
+    private void fadeGhost(final android.widget.ImageView g) {
+        if (g != ghost) return;
+        removeCallbacks(ghostGiveUp);
+        g.animate().alpha(0f).setDuration(1500).withEndAction(() -> { if (g == ghost) dropGhost(); }).start();
+    }
+
+    private void dropGhost() {
+        android.widget.ImageView g = ghost;
+        ghost = null;
+        if (ghostGiveUp != null) removeCallbacks(ghostGiveUp);
+        if (g == null) return;
+        g.animate().cancel();
+        if (g.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) g.getParent()).removeView(g);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        dropGhost();
+        super.onDetachedFromWindow();
+    }
+
     public void play() {
         wantPlay = true;
         paused = false;
@@ -74,6 +122,7 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
     }
 
     public void stop() {
+        dropGhost();
         wantPlay = false;
         removeCallbacks(retry);
         killWorker();

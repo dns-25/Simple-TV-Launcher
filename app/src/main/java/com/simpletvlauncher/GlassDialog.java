@@ -22,7 +22,11 @@ public class GlassDialog extends Dialog {
     public interface OnPick { void pick(int index); }
     public interface OnText { void text(String s); }
 
-    private GlassDialog(Context c) { super(c, R.style.GlassDialog); }
+    private GlassDialog(Context c) {
+        super(c, R.style.GlassDialog);
+        Window w = getWindow();
+        if (w != null && UI.anim == Prefs.ANIM_NONE) w.setWindowAnimations(0);     // без анимаций окно не выезжает и не гаснет
+    }
 
     // Bluetooth живёт в том же Surface, что рабочий стол: без смены окон и OEM exit-перехода.
     private ViewGroup inlineHost;
@@ -89,6 +93,7 @@ public class GlassDialog extends Dialog {
             }
             @Override public boolean dispatchKeyEvent(KeyEvent e) {
                 // Back централизован в MainActivity: оба маршрута закрывают только верхний слой.
+                if (carryKey(e)) return true;
                 if (ListCycle.key(list, e, listHasText)) return true;
                 int key = e.getKeyCode();
                 if (initialFocus instanceof EditText && initialFocus.hasFocus()
@@ -138,6 +143,11 @@ public class GlassDialog extends Dialog {
     @Override public boolean isShowing() { return inlineView != null || super.isShowing(); }
     @Override public void dismiss() {
         if (inlineView == null) { super.dismiss(); return; }
+        // поле ввода живёт в окне самого экрана, а не в своём окне диалога, поэтому клавиатура сама не закрывается
+        try {
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(inlineView.getWindowToken(), 0);
+        } catch (RuntimeException ignored) {}
         inlineHost.removeView(inlineView);
         inlineView = null;
         blockedView.setDescendantFocusability(focusMode);
@@ -232,7 +242,7 @@ public class GlassDialog extends Dialog {
     }
 
     /** Обновляем живой список Bluetooth без закрытия окна и потери фокуса. */
-    void updateMenuIcons(String[] items, int[] icons, String[] keys, OnPick cb) {
+    void updateMenuIcons(String[] items, String[] values, int[] icons, String[] keys, OnPick cb) {
         float s = UI.scale(getContext());
         int selected = list.indexOfChild(list.findFocus());
         Object key = selected < 0 ? null : list.getChildAt(selected).getTag();
@@ -252,10 +262,13 @@ public class GlassDialog extends Dialog {
             if (!android.text.TextUtils.equals(r.label, items[i]) || r.icon != icons[i]) {
                 r.label = items[i]; r.icon = icons[i]; r.invalidate();
             }
+            String value = values == null ? null : values[i];
+            if (!android.text.TextUtils.equals(r.value, value)) { r.value = value; r.invalidate(); }
             r.centerDots = true;
             r.setTag(keys == null ? null : keys[i]);
             if (key != null && keys != null && key.equals(keys[i])) wanted = i;
             r.setOnClickListener(v -> cb.pick(index));
+            if (longPick != null) r.setOnLongClickListener(v -> { longPick.pick(index); return true; });
         }
         while (list.getChildCount() > items.length) list.removeViewAt(list.getChildCount() - 1);
         View sv = (View) list.getParent();
@@ -272,11 +285,125 @@ public class GlassDialog extends Dialog {
     /** Длинный текст над кнопками в ряд (см. notes): его прокручивают «вверх» и «вниз». */
     private ScrollView reading;
 
+    /** Удержание OK на строке живого списка (то же, что у плиток рабочего стола). */
+    OnPick longPick;
+
+    /** Когда в последний раз нажимали клавишу: пока человек листает список, его не перерисовывают. */
+    static volatile long keyAt;
+
+    // ---- перемещение строк живого списка: как в «Избранном» — строку несут стрелками, она в жёлтой рамке
+    interface Mover {
+        boolean movable(Object tag);                    // можно ли двигать строку с таким ключом и менять её местами с соседом
+        void moved(java.util.List<String> order);                 // новый порядок ключей подвижных строк
+    }
+    Mover mover;
+    Runnable onCarryEnd;                // строку положили на место (OK или «Назад»)
+    private GlassView carrying;
+    private int swallowKey;
+    private final java.util.HashMap<View, android.animation.Animator> sliding = new java.util.HashMap<>();
+
+    boolean carrying() { return carrying != null; }
+
+    void startCarry(Object key) {
+        for (int k = 0; k < list.getChildCount(); k++) {
+            View v = list.getChildAt(k);
+            if (v instanceof GlassView && key.equals(v.getTag())) {
+                carrying = (GlassView) v;
+                carrying.carry = true;
+                carrying.invalidate();
+                carrying.requestFocus();
+                return;
+            }
+        }
+    }
+
+    void endCarry() {
+        if (carrying == null) return;
+        carrying.carry = false;
+        carrying.invalidate();
+        carrying = null;
+    }
+
+    private void carryStep(int d) {
+        int i = list.indexOfChild(carrying), j = i + d;
+        final View other = j >= 0 && j < list.getChildCount() ? list.getChildAt(j) : null;
+        if (other == null || mover == null || !mover.movable(other.getTag())) return;
+        final View mv = carrying;
+        final float t1 = mv.getTop(), t2 = other.getTop();
+        list.removeViewAt(j);
+        list.addView(other, i);         // сосед встаёт на прежнее место несомого, а тот сдвигается на его место
+        java.util.List<String> order = new java.util.ArrayList<>();
+        for (int k = 0; k < list.getChildCount(); k++) {
+            Object t = list.getChildAt(k).getTag();
+            if (t instanceof String && mover.movable(t)) order.add((String) t);
+        }
+        mover.moved(order);
+        // Сдвиг ставится сразу, до раскладки: строки одной высоты, поэтому после неё каждая окажется на месте соседа, а сдвиг вернёт её
+        // на глаз туда, где она была (с учётом ещё не закончившегося прежнего сдвига). Если отложить его до отрисовки, стеклянная
+        // пластина tvOS успевает увидеть строку на новом месте без сдвига и запускает свой перелёт поверх анимации строки.
+        final float seenMv = t1 + mv.getTranslationY(), seenOther = t2 + other.getTranslationY();
+        if (UI.anim != Prefs.ANIM_NONE) {       // при выключенных анимациях строки меняются местами сразу
+            glideRow(mv, seenMv - t2, true);
+            glideRow(other, seenOther - t1, false);
+        }
+        list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                list.getViewTreeObserver().removeOnPreDrawListener(this);
+                // размытый фон внутри строки зависит от её места на экране: без перерисовки он остался бы от прежнего места
+                mv.invalidate();
+                other.invalidate();
+                return true;
+            }
+        });
+    }
+
+    private void glideRow(final View v, float dy, boolean carried) {
+        android.animation.Animator old = sliding.remove(v);
+        if (old != null) old.cancel();
+        v.setTranslationY(dy);
+        if (dy == 0) return;
+        android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofFloat(v, View.TRANSLATION_Y, dy, 0f);
+        a.setDuration(220);
+        a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+        if (carried) v.setTranslationZ(1f);
+        a.addUpdateListener(x -> v.invalidate());       // фон строки следует за ней на каждом кадре
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator x) { v.setTranslationZ(0f); v.invalidate(); }
+        });
+        sliding.put(v, a);
+        a.start();
+    }
+
+    /** Клавиши во время переноса строки (и учёт времени нажатия). true — клавиша обработана. Окно может лежать поверх экрана без своего окна, тогда клавиши идут сюда из его слоя. */
+    boolean carryKey(KeyEvent e) {
+        int key = e.getKeyCode();
+        keyAt = android.os.SystemClock.uptimeMillis();
+        if (swallowKey != 0 && key == swallowKey) {        // отпускание клавиши, которой закончили перемещение: ни щелчка по строке, ни «Назад»
+            if (e.getAction() == KeyEvent.ACTION_UP) swallowKey = 0;
+            return true;
+        }
+        if (carrying != null) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                if (key == KeyEvent.KEYCODE_DPAD_UP) carryStep(-1);
+                else if (key == KeyEvent.KEYCODE_DPAD_DOWN) carryStep(1);
+                else if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+                        || key == KeyEvent.KEYCODE_NUMPAD_ENTER || key == KeyEvent.KEYCODE_BACK) {
+                    if (e.getRepeatCount() == 0) { swallowKey = key; endCarry(); if (onCarryEnd != null) onCarryEnd.run(); }
+                }
+            }
+            return true;        // пока строку несут, остальные клавиши ничего не делают
+        }
+        return false;
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (carryKey(e)) return true;
         int key = e.getKeyCode();
         if (reading != null && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN)
-                reading.smoothScrollBy(0, Math.round((key == KeyEvent.KEYCODE_DPAD_UP ? -160 : 160) * UI.scale(getContext())));
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                int dy = Math.round((key == KeyEvent.KEYCODE_DPAD_UP ? -160 : 160) * UI.scale(getContext()));
+                if (UI.anim == Prefs.ANIM_NONE) reading.scrollBy(0, dy); else reading.smoothScrollBy(0, dy);
+            }
             return true;
         }
         return ListCycle.key(list, e, listHasText) || super.dispatchKeyEvent(e);
@@ -750,7 +877,7 @@ public class GlassDialog extends Dialog {
             for (int i = 0; i < v.length; i++) v[i] = wheels[i].val;
             long sec = IntervalPicker.join(v);
             if (sec > 0 && sec < minSec) {
-                android.widget.Toast.makeText(c, L.t("Минимальный интервал — 5 секунд"), android.widget.Toast.LENGTH_SHORT).show();
+                android.widget.Toast.makeText(c, L.t("Минимальный интервал:") + " " + IntervalPicker.format(minSec), android.widget.Toast.LENGTH_SHORT).show();
                 return;
             }
             ref[0].dismiss();
@@ -776,7 +903,7 @@ public class GlassDialog extends Dialog {
         col.addView(total, tl);
         String[] notes = {L.t("▲▼ — значение, ◄► — столбец, OK — «Готово», «Назад» — отмена"),
                 L.t("Для онлайн-обоев с Wallhaven не рекомендуется интервал меньше 5 минут,\nчтобы не превысить лимит обращений по API.")};
-        for (int i = 0; i < (locked > 0 ? 1 : notes.length); i++) {
+        for (int i = 0; i < (locked > 0 || !online ? 1 : notes.length); i++) {      // предупреждение про Wallhaven — только для онлайн-обоев
             TextView n = UI.text(c, notes[i], 25 * s, i == 0 ? 0x99FFFFFF : 0xDDFFD27A, GlassView.REG);
             n.setSingleLine(false);
             n.setGravity(Gravity.CENTER);

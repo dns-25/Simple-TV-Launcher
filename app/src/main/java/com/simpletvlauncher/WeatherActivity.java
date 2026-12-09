@@ -151,8 +151,27 @@ public class WeatherActivity extends ScreenActivity {
     }
 
     // ---------------------------------------------------------------- экран с данными
+    private final List<View> dayViews = new ArrayList<>();      // карточки дней по порядку слева направо
+
+    /** «Циклическая прокрутка списков»: вправо с последнего дня — на первый, влево с первого — на последний. */
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        int k = e.getKeyCode();
+        if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && dayViews.size() > 1
+                && (k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) && prefs.cycleLists()) {
+            View f = getCurrentFocus();
+            boolean right = k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT;
+            if (f != null && dayViews.indexOf(f) == (right ? dayViews.size() - 1 : 0)) {
+                dayViews.get(right ? 0 : dayViews.size() - 1).requestFocus();
+                f.playSoundEffect(right ? android.view.SoundEffectConstants.NAVIGATION_RIGHT : android.view.SoundEffectConstants.NAVIGATION_LEFT);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
     private void show(final Weather.Data d) {
         content.removeAllViews();
+        dayViews.clear();
         titleTv.setText(d.city == null || d.city.isEmpty() ? L.t("Погода") : d.city);
         subTv.setText(L.t("Обновлено в ") + new java.text.SimpleDateFormat(prefs.clock12() ? "h:mm a" : "HH:mm", prefs.clock12() ? java.util.Locale.US : java.util.Locale.getDefault()).format(new java.util.Date(d.fetched))
                 + "  ·  " + prefs.providerName());
@@ -247,6 +266,7 @@ public class WeatherActivity extends ScreenActivity {
                 if (has) { selected = p; detail.invalidate(); }
             });
             put(content, g, 96 + i * (dw + 16), dy, dw, 232);
+            dayViews.add(g);
             if (firstDay == null) firstDay = g;
         }
         if (firstDay != null) firstDay.requestFocus(); else btnRefresh.requestFocus();

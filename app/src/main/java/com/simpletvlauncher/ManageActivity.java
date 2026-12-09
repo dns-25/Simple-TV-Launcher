@@ -101,7 +101,132 @@ public class ManageActivity extends ScreenActivity {
     }
 
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        int kc = e.getKeyCode();
+        if (swallowKey != 0 && kc == swallowKey) {        // отпускание клавиши, которой закончили перемещение: ни щелчка по строке, ни «Назад»
+            if (e.getAction() == android.view.KeyEvent.ACTION_UP) swallowKey = 0;
+            return true;
+        }
+        if (movingRow != null) {
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                if (kc == android.view.KeyEvent.KEYCODE_DPAD_UP) carryStep(-1);
+                else if (kc == android.view.KeyEvent.KEYCODE_DPAD_DOWN) carryStep(1);
+                else if (kc == android.view.KeyEvent.KEYCODE_DPAD_CENTER || kc == android.view.KeyEvent.KEYCODE_ENTER
+                        || kc == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER || kc == android.view.KeyEvent.KEYCODE_BACK) {
+                    if (e.getRepeatCount() == 0) { swallowKey = kc; endCarry(); }
+                }
+            }
+            return true;        // пока строку несут, остальные клавиши ничего не делают
+        }
         return ListCycle.key(col, e, false) || super.dispatchKeyEvent(e);
+    }
+
+    @Override public void onBackPressed() {
+        if (movingRow != null) { endCarry(); return; }
+        super.onBackPressed();
+    }
+
+    // ------------------------------------------------------------ перемещение избранного
+    private GlassView movingRow;        // строка, которую сейчас несут стрелками
+    private int swallowKey;
+    private final java.util.HashMap<View, android.animation.Animator> sliding = new java.util.HashMap<>();
+
+    private GlassView rowOf(String pkg) {
+        for (int k = 0; k < col.getChildCount(); k++) {
+            View v = col.getChildAt(k);
+            if (v instanceof GlassView && pkg.equals(v.getTag())) return (GlassView) v;
+        }
+        return null;
+    }
+
+    /** Строка избранного приложения, видимая в списке: только среди таких строки меняются местами. */
+    private boolean favRow(View v) {
+        Object t = v.getTag();
+        if (!(v instanceof GlassView) || !(t instanceof String)) return false;
+        if (carryHidden) return prefs.menuHidden().contains(t);       // несут приложение из раздела «Скрытые приложения»: меняются местами только его строки
+        return prefs.favs().contains(t) && (favMode || hideMode || !prefs.menuHidden().contains(t));
+    }
+
+    private boolean carryHidden;
+
+    /** Сколько приложений показано в раскрытом разделе «Скрытые приложения». */
+    private int hiddenShown() {
+        Set<String> hs = prefs.menuHidden();
+        int n = 0;
+        for (int k = 0; k < col.getChildCount(); k++) if (col.getChildAt(k) instanceof GlassView && hs.contains(col.getChildAt(k).getTag())) n++;
+        return n;
+    }
+
+    private void startCarry(AppRepo.AppItem a) {
+        GlassView r = rowOf(a.pkg);
+        if (r == null) return;
+        movingRow = r;
+        carryHidden = !favMode && !hideMode && prefs.menuHidden().contains(a.pkg);
+        r.carry = true;
+        r.invalidate();
+        r.requestFocus();
+        updateSub();
+    }
+
+    private void endCarry() {
+        if (movingRow == null) return;
+        movingRow.carry = false;
+        movingRow.invalidate();
+        movingRow = null;
+        carryHidden = false;
+        updateSub();
+    }
+
+    /** Строка уступает место соседу в нужную сторону; порядок записывается сразу, поэтому он сохранится при любом выходе. */
+    private void carryStep(int d) {
+        int i = col.indexOfChild(movingRow), j = i + d;
+        View other = j >= 0 && j < col.getChildCount() ? col.getChildAt(j) : null;
+        if (other == null || !favRow(other)) return;
+        final float t1 = movingRow.getTop(), t2 = other.getTop();
+        final View mv = movingRow;
+        col.removeViewAt(j);
+        col.addView(other, i);          // в обоих случаях сосед встаёт на прежнее место несомого, а тот сдвигается на его место
+        List<String> order = new java.util.ArrayList<>();
+        for (int k = 0; k < col.getChildCount(); k++) if (favRow(col.getChildAt(k))) order.add((String) col.getChildAt(k).getTag());
+        if (carryHidden) prefs.setMenuHiddenOrder(order);
+        else {
+            List<String> f = prefs.favs();
+            f.removeAll(order);
+            order.addAll(f);                // избранные, которых в списке не видно, остаются после показанных
+            prefs.setFavs(order);
+        }
+        final View oth = other;
+        // Сдвиг ставится сразу, до раскладки (строки одной высоты): иначе стеклянная пластина tvOS успевает увидеть строку на новом
+        // месте без сдвига и запускает свой перелёт поверх анимации строки. Ещё не закончившийся прежний сдвиг учитывается.
+        final float seenMv = t1 + mv.getTranslationY(), seenOth = t2 + oth.getTranslationY();
+        if (UI.anim != Prefs.ANIM_NONE) {       // при выключенных анимациях строки меняются местами сразу
+            glideRow(mv, seenMv - t2, true);
+            glideRow(oth, seenOth - t1, false);
+        }
+        col.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                col.getViewTreeObserver().removeOnPreDrawListener(this);
+                aim(mv);
+                sv.jump(tgt);
+                return true;
+            }
+        });
+    }
+
+    private void glideRow(final View v, float dy, boolean carried) {
+        android.animation.Animator old = sliding.remove(v);
+        if (old != null) old.cancel();
+        v.setTranslationY(dy);
+        if (dy == 0) return;
+        // свой аниматор: v.animate() занят увеличением выбранной строки
+        android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofFloat(v, View.TRANSLATION_Y, dy, 0f);
+        a.setDuration(220);
+        a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+        if (carried) v.setTranslationZ(1f);
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator x) { v.setTranslationZ(0f); }
+        });
+        sliding.put(v, a);
+        a.start();
     }
 
     private int tgt;                // положение прокрутки, к которому идёт список (начало какой-нибудь строки)
@@ -256,7 +381,8 @@ public class ManageActivity extends ScreenActivity {
             if (ps.contains(a.pkg)) pinned++;
         }
         String text;
-        if (favMode) text = L.t("OK — поднять вверх списка или убрать · удержание — меню");
+        if (movingRow != null) text = L.t("Вверх и вниз — переместить · OK или «Назад» — готово");
+        else if (favMode) text = L.t("OK — поднять вверх списка или убрать · удержание — меню");
         else if (hideMode) text = L.t("OK — скрыть или показать на главном экране · удержание — меню");
         else text = L.t("Всего: ") + all.size() + L.t(" · вверху этого списка: ") + pinned
                 + L.t(" · скрыто с главного экрана: ") + hidden;
@@ -272,6 +398,8 @@ public class ManageActivity extends ScreenActivity {
         if (focusPkg == null) focusPkg = lastPkg;
         final int prevIdx = lastIdx;
         col.removeAllViews();
+        movingRow = null;         // строки созданы заново: несомой больше нет
+        carryHidden = false;
         int want = -1, n = 0;
         final List<AppRepo.AppItem> lst = AppRepo.favFirst(all, prefs);
         final Set<String> menuHidden = prefs.menuHidden();
@@ -280,7 +408,14 @@ public class ManageActivity extends ScreenActivity {
         final int visibleCount = lst.size();
         boolean hasHidden = menu && visibleCount < all.size();
         if (menu && hiddenExpanded) {
-            for (AppRepo.AppItem a : all) if (menuHidden.contains(a.pkg)) lst.add(a);
+            List<AppRepo.AppItem> hid = new java.util.ArrayList<>();
+            for (AppRepo.AppItem a : all) if (menuHidden.contains(a.pkg)) hid.add(a);
+            final List<String> ord = prefs.menuHiddenOrder();      // свой порядок скрытых; остальные после них по алфавиту
+            java.util.Collections.sort(hid, (x, y) -> {
+                int i = ord.indexOf(x.pkg), j = ord.indexOf(y.pkg);
+                return Integer.compare(i < 0 ? Integer.MAX_VALUE : i, j < 0 ? Integer.MAX_VALUE : j);
+            });
+            lst.addAll(hid);
         }
         final List<String> fav = prefs.favs();
         for (final AppRepo.AppItem a : lst) {
@@ -410,15 +545,11 @@ public class ManageActivity extends ScreenActivity {
         populate(a.pkg);
     }
 
-    /** Двигает избранное приложение выше или ниже среди избранных. */
-    private void moveFav(final AppRepo.AppItem a, int d) {
-        List<String> f = prefs.favs();
-        int i = f.indexOf(a.pkg), j = i + d;
-        if (i < 0 || j < 0 || j >= f.size()) return;
-        f.remove(i);
-        f.add(j, a.pkg);
-        prefs.setFavs(f);
-        populate(a.pkg);
+    /** Сколько избранных приложений показано в списке: меньше двух — переставлять нечего. */
+    private int shownFavs() {
+        int n = 0;
+        for (int k = 0; k < col.getChildCount(); k++) if (favRow(col.getChildAt(k))) n++;
+        return n;
     }
 
     private void launch(final AppRepo.AppItem a) {
@@ -474,19 +605,17 @@ public class ManageActivity extends ScreenActivity {
                 lk ? L.t("Снять защиту PIN-кодом") : L.t("Защитить PIN-кодом"), L.t("Удалить"), L.t("О приложении")};
         for (int k : new int[]{0, 2, 1, 3, 4, 5}) {
             if (k == 1 && !favMode && !hideMode) {
-                its.add(L.t(prefs.menuHidden().contains(a.pkg) ? "Убрать из скрытых" : "Скрыть из этого списка"));
+                boolean mh = prefs.menuHidden().contains(a.pkg);
+                its.add(L.t(mh ? "Убрать из скрытых" : "Скрыть из этого списка"));
                 ids.add(13);
+                if (mh && hiddenShown() > 1) { its.add(L.t("Переместить")); ids.add(10); }
             }
             its.add(base[k]); ids.add(k);
             if (k == 3) {
                 its.add(L.t("Задать пользовательское имя")); ids.add(12);
                 its.add(L.t("Задать свою иконку")); ids.add(14);
             }
-            if (k == 2 && fv) {
-                int pos = fl.indexOf(a.pkg);
-                if (pos > 0) { its.add(L.t("Переместить выше")); ids.add(10); }
-                if (pos < fl.size() - 1) { its.add(L.t("Переместить ниже")); ids.add(11); }
-            }
+            if (k == 2 && fv && shownFavs() > 1) { its.add(L.t("Переместить")); ids.add(10); }
         }
         GlassDialog dialog = GlassDialog.menuAll(this, a.label, its.toArray(new String[0]), i -> {
             switch (ids.get(i)) {
@@ -496,8 +625,7 @@ public class ManageActivity extends ScreenActivity {
                 case 3: toggleLock(r, a); break;
                 case 4: UI.start(this, new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.pkg))); break;
                 case 5: UI.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.pkg))); break;
-                case 10: moveFav(a, -1); break;
-                case 11: moveFav(a, 1); break;
+                case 10: startCarry(a); break;
                 case 12: rename(a); break;
                 case 13: toggleMenuHidden(a); break;
                 case 14: icons(a, 0); break;

@@ -428,19 +428,30 @@ public class Prefs {
 
     public static final long WP_MIN_SEC = 5;
     /** Интервал смены обоев, секунды; по умолчанию сутки. */
-    public long wpSec() { return Math.max(WP_MIN_SEC, saverScope() ? sp.getLong(wp + "wpSec", 300) : sp.contains("wpSec") ? sp.getLong("wpSec", 86400) : WP_SEC[wpPreset()]); }
-    public void setWpSec(long v) { sp.edit().putLong(wp + "wpSec", Math.max(WP_MIN_SEC, v)).apply(); }
+    public long wpSec() { return Math.max(videoType() ? VIDEO_MIN_SEC : WP_MIN_SEC, saverScope() ? sp.getLong(wp + "wpSec", 300) : sp.contains("wpSec") ? sp.getLong("wpSec", 86400) : WP_SEC[wpPreset()]); }
+    public void setWpSec(long v) { sp.edit().putLong(wp + "wpSec", Math.max(videoType() ? VIDEO_MIN_SEC : WP_MIN_SEC, v)).apply(); }
+    /** Видео перед сменой копируется целиком и плавно проявляется, поэтому чаще раза в 10 секунд оно не меняется. */
+    public static final long VIDEO_MIN_SEC = 10;
     public long wpIntervalMs() { return wpSec() * 1000L; }
     /** Папка с обоями для автосмены: идентификатор папки в MediaStore и её название; пусто — автосмена выключена. */
-    public String wpBucket() { return sp.getString(wp + "wpBucket", ""); }
-    public String wpName() { return sp.getString(wp + "wpName", ""); }
+    // У видеофонов своя папка и свой список показанных: тип фона (картинка или видео) выбирает, с какими записями работают эти методы
+    boolean videoType() { return (saverScope() ? saverType() : bgMode()) == 2; }
+    private String wk() { return wp + (videoType() ? "wpV" : "wp"); }
+    public String wpBucket() { return sp.getString(wk() + "Bucket", ""); }
+    public String wpName() { return sp.getString(wk() + "Name", ""); }
     public void setWpFolder(String bucket, String name) {
-        sp.edit().putString(wp + "wpBucket", bucket).putString(wp + "wpName", name).remove(wp + "wpSeen").remove(wp + "wpCur").remove(wp + "wpOnline").apply();
+        SharedPreferences.Editor e = sp.edit().putString(wk() + "Bucket", bucket).putString(wk() + "Name", name).remove(wk() + "Seen").remove(wk() + "Cur");
+        if (!videoType()) e.remove(wp + "wpOnline");
+        e.apply();
     }
-    /** Выключает автосмену, из какого бы источника она ни шла. */
-    public void clearWpFolder() { sp.edit().remove(wp + "wpBucket").remove(wp + "wpName").remove(wp + "wpSeen").remove(wp + "wpCur").remove(wp + "wpOnline").apply(); }
-    /** Тема онлайн-автосмены (номер в Wallhaven.THEMES); -1 — обои берутся не из интернета. */
-    public int wpOnline() { int v = sp.getInt(wp + "wpOnline", -1); return v >= 0 && v < Wallhaven.THEMES.length ? v : -1; }
+    /** Выключает автосмену, из какого бы источника она ни шла (для видео — только автосмену видео). */
+    public void clearWpFolder() {
+        SharedPreferences.Editor e = sp.edit().remove(wk() + "Bucket").remove(wk() + "Name").remove(wk() + "Seen").remove(wk() + "Cur");
+        if (!videoType()) e.remove(wp + "wpOnline");
+        e.apply();
+    }
+    /** Тема онлайн-автосмены (номер в Wallhaven.THEMES); -1 — обои берутся не из интернета (у видео онлайна нет). */
+    public int wpOnline() { if (videoType()) return -1; int v = sp.getInt(wp + "wpOnline", -1); return v >= 0 && v < Wallhaven.THEMES.length ? v : -1; }
     public void setWpOnline(int theme) {
         sp.edit().putInt(wp + "wpOnline", theme).remove(wp + "wpBucket").remove(wp + "wpName").remove(wp + "wpSeen").remove(wp + "wpCur").apply();
     }
@@ -450,14 +461,17 @@ public class Prefs {
     public int whLimit() { return Math.max(0, Math.min(WH_LIMITS.length - 1, sp.getInt("whLimit", 1))); }
     public void setWhLimit(int v) { sp.edit().putInt("whLimit", v).apply(); }
     /** Какие картинки папки уже были обоями в текущем круге (id через запятую) и какая стоит сейчас. */
-    public String wpSeen() { return sp.getString(wp + "wpSeen", ""); }
-    public void setWpSeen(String v) { sp.edit().putString(wp + "wpSeen", v).apply(); }
-    public long wpCur() { return sp.getLong(wp + "wpCur", -1); }
-    public void setWpCur(long v) { sp.edit().putLong(wp + "wpCur", v).apply(); }
+    public String wpSeen() { return sp.getString(wk() + "Seen", ""); }
+    public void setWpSeen(String v) { sp.edit().putString(wk() + "Seen", v).apply(); }
+    public long wpCur() { return sp.getLong(wk() + "Cur", -1); }
+    public void setWpCur(long v) { sp.edit().putLong(wk() + "Cur", v).apply(); }
     public long wpLast() { return sp.getLong(wp + "wpLast", 0); }
     public void setWpLast(long v) { sp.edit().putLong(wp + "wpLast", v).apply(); }
-    /** Автосмена работает: выбрана папка или онлайн-тема и тип фона «Изображение». */
-    public boolean wpActive() { return (!wpBucket().isEmpty() || wpOnline() >= 0) && (saverScope() ? saverType() : bgMode()) == 1; }
+    /** Автосмена работает: выбрана папка (для картинки ещё и онлайн-тема), и тип фона — изображение или видео. */
+    public boolean wpActive() {
+        int type = saverScope() ? saverType() : bgMode();
+        return (type == 1 || type == 2) && (!wpBucket().isEmpty() || wpOnline() >= 0);
+    }
 
     /** Имя файла из интернета, который сейчас стоит обоями. */
     String whCur() { return sp.getString(wp + "whCur", ""); }
@@ -501,6 +515,10 @@ public class Prefs {
         top.removeAll(s);
         sp.edit().putString("menuHidden", join(s)).putString("favs", join(top)).apply();
     }
+
+    /** Порядок приложений в разделе «Скрытые приложения»; кого здесь нет, стоят после них по алфавиту. */
+    public List<String> menuHiddenOrder() { return split(sp.getString("menuHiddenOrder", "")); }
+    public void setMenuHiddenOrder(List<String> l) { sp.edit().putString("menuHiddenOrder", join(l)).apply(); }
 
     public List<String> order() { return split(sp.getString("order", "")); }
     public void setOrder(List<String> l) { sp.edit().putString("order", join(l)).apply(); }
