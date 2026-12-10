@@ -119,7 +119,7 @@ public class MainActivity extends Activity {
         }
     }
     private final GlassView[] setTiles = new GlassView[SET_COUNT];
-    private OutlineText clock, dateTv, shelfTitle, appsHdr, setHdr;
+    private OutlineText clock, dateTv, lunarTv, shelfTitle, appsHdr, setHdr;
 
     private List<AppRepo.AppItem> all = new ArrayList<>(), visible = new ArrayList<>();
     private final List<AppTile> tiles = new ArrayList<>();
@@ -877,8 +877,14 @@ public class MainActivity extends Activity {
         dateTv = UI.style(new OutlineText(this), "", 23 * s * ck, 0xA6FFFFFF, GlassView.REG, true);
         dateTv.fine();
         dateTv.setLetterSpacing(0.12f);
-        dateTv.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        dateTv.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         place(dateTv, W - mx - 900 * s, (88 + 52 * ck) * s, 900 * s, 36 * s * ck);
+
+        lunarTv = UI.style(new OutlineText(this), "", 19 * s * ck, 0xA6FFFFFF, GlassView.REG, true);
+        lunarTv.fine();
+        lunarTv.setLetterSpacing(0.10f);
+        lunarTv.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        place(lunarTv, W - mx - 900 * s, (88 + 90 * ck) * s, 900 * s, 36 * s * ck);
 
         // капсула с кнопками слева от часов
         capsule = new GlassView(this);
@@ -969,7 +975,7 @@ public class MainActivity extends Activity {
     private static final float NOTICE_H = 44f, NOTICE_GAP = 8f;   // высота плашки и наименьший просвет до того, что под ней
 
     /**
-     * У плашки два места: справа сразу под датой (без даты — под временем) и слева сразу под виджетом погоды.
+     * У плашки два места: справа сразу под датой и лунным календарём (без даты — под временем) и слева под виджетом погоды.
      * Основное — правое. Если туда достаёт название, подпись категории или сами плитки, плашка встаёт слева.
      */
     private void placeNotice() {
@@ -982,7 +988,10 @@ public class MainActivity extends Activity {
 
     private float rightNoticeY() {
         // нижний край букв даты: середина её строки плюс половина заглавной буквы
-        return prefs.showDate() ? (88 + 70 * ck + CAPS_HALF * 23 * ck * UI.fs + 10) * s : (barEnd() + 12 + 36 * (ck - 1f)) * s;
+        if (!prefs.showDate()) return (barEnd() + 12 + 36 * (ck - 1f)) * s;
+        float dateBottom = 88 + 70 * ck + CAPS_HALF * 23 * ck * UI.fs + 10;
+        if (prefs.showLunar()) dateBottom += 36 * ck + 6;
+        return dateBottom * s;
     }
 
     /** Достаёт ли что-нибудь из блока приложений до плашки, занимающей x0..x1 и заканчивающейся на высоте bottom. */
@@ -1270,7 +1279,7 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------ настройки / данные
     private String sigOf() {
-        return prefs.hidden().toString() + prefs.order() + prefs.solid() + prefs.hideCity() + prefs.showDate()
+        return prefs.hidden().toString() + prefs.order() + prefs.solid() + prefs.hideCity() + prefs.showDate() + prefs.showLunar()
                 + prefs.cols() + prefs.bgMode() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showBluetoothBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
                 + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.anim() + prefs.lightMode() + prefs.showAppsBtn() + prefs.buttonOrder(true) + prefs.buttonOrder(false);
     }
@@ -1372,6 +1381,7 @@ public class MainActivity extends Activity {
         geom();
         computeGrid();
         dateTv.setVisibility(prefs.showDate() ? View.VISIBLE : View.GONE);
+        lunarTv.setVisibility(prefs.showDate() && prefs.showLunar() ? View.VISIBLE : View.GONE);
         show(weatherPill, prefs.showWeather());
         updateClock();
         layoutTop();
@@ -1901,6 +1911,28 @@ public class MainActivity extends Activity {
         }
         String ds = new SimpleDateFormat(L.en() ? "EEEE, MMMM d" : "EEEE, d MMMM", L.locale()).format(d);
         dateTv.setText(ds.toUpperCase(L.locale()));
+        lunarTv.setText(LunarCalendar.format(d));
+        alignDateLines();
+    }
+
+    private void alignDateLines() {
+        float dateWidth = measuredTextWidth(dateTv);
+        float lunarWidth = measuredTextWidth(lunarTv);
+        float width = Math.max(dateWidth, lunarWidth) + 8 * s;
+        int viewWidth = Math.round(width);
+        int left = Math.round(W - mx - width);
+        for (OutlineText line : new OutlineText[]{dateTv, lunarTv}) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) line.getLayoutParams();
+            lp.width = viewWidth;
+            lp.leftMargin = left;
+            line.setLayoutParams(lp);
+        }
+    }
+
+    private float measuredTextWidth(OutlineText line) {
+        String text = line.getText().toString();
+        return line.getPaint().measureText(text)
+                + Math.max(0, text.length() - 1) * line.getLetterSpacing() * line.getTextSize();
     }
 
     private int fastPolls;
