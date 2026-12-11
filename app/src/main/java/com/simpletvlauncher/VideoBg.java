@@ -14,8 +14,8 @@ import java.io.File;
 import java.nio.ByteBuffer;
 
 /**
- * Беззвучное видео на фоне (mp4), обрезка по центру. Зацикливание — без пауз: декодер не пересоздаётся и не сбрасывается,
- * в конце файла экстрактор просто перематывается на начало, а метки времени продолжают расти.
+ * Беззвучное видео на фоне (mp4), обрезка по центру. Зацикливание — декодер не пересоздаётся: в конце файла он
+ * сбрасывается (flush), экстрактор перематывается на начало, а метки времени продолжают расти.
  * При уходе из лаунчера видео ставится на паузу (декодер остаётся), поэтому возврат мгновенный.
  * Но на слабых устройствах система может забрать декодер у скрытого лаунчера (например, для YouTube) — тогда он создаётся заново.
  */
@@ -218,7 +218,9 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
                 }
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
                 long offsetUs = 0, maxPts = 0, baseNs = -1;
-                boolean wasPaused = false;
+                boolean wasPaused = false, ended = false;
+                int fed = 0;                        // сколько кадров отдано декодеру в этом проходе по файлу
+                long lastOut = System.nanoTime();
 
                 while (running) {
                     if (paused) {
@@ -226,31 +228,35 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
                         try { Thread.sleep(40); } catch (InterruptedException e) { if (!running) break; }
                         continue;
                     }
-                    if (wasPaused) { baseNs = -1; wasPaused = false; }
+                    if (wasPaused) { baseNs = -1; wasPaused = false; lastOut = System.nanoTime(); }
 
-                    // вход: по кругу, без сброса декодера
-                    int in = codec.dequeueInputBuffer(0);
+                    // вход: до конца файла, затем метка конца потока
+                    int in = ended ? -1 : codec.dequeueInputBuffer(0);
                     if (in >= 0) {
                         ByteBuffer buf = codec.getInputBuffer(in);
                         int size = ex.readSampleData(buf, 0);
-                        if (size < 0) {
-                            offsetUs = maxPts + frameUs;
-                            maxPts = 0;
-                            ex.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
-                            size = ex.readSampleData(buf, 0);
-                        }
                         if (size >= 0) {
                             long pts = ex.getSampleTime() + offsetUs;
                             codec.queueInputBuffer(in, 0, size, pts, 0);
                             if (pts > maxPts) maxPts = pts;
                             ex.advance();
+                            fed++;
                         } else {
-                            codec.queueInputBuffer(in, 0, 0, 0, 0);
+                            if (fed == 0) return;       // в файле нет ни одного кадра
+                            codec.queueInputBuffer(in, 0, 0, maxPts + frameUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            ended = true;
                         }
                     }
 
                     // выход: показываем кадр строго по времени
                     int out = codec.dequeueOutputBuffer(info, 5000);
+                    long quiet = System.nanoTime() - lastOut;
+                    boolean loop = ended && quiet > 500_000_000L;       // метка конца так и не вышла
+                    if (out < 0 && !ended && quiet > 4_000_000_000L) throw new IllegalStateException("декодер замолчал");   // пересоздастся
+                    if (out >= 0 && (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        loop = true;
+                        if (info.size == 0) { codec.releaseOutputBuffer(out, false); out = -1; }
+                    }
                     if (out >= 0) {
                         long now = System.nanoTime();
                         if (baseNs < 0) baseNs = now - info.presentationTimeUs * 1000L;
@@ -263,6 +269,19 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
                         }
                         codec.releaseOutputBuffer(out, true);
                         frames++;
+                        lastOut = System.nanoTime();
+                    }
+
+                    // Конец прохода: декодер сбрасывается и начинает файл как новый. Раньше его только перематывали без сброса,
+                    // и на части телевизоров через несколько кругов картинка заедала на первых кадрах или рассыпалась.
+                    // На экране всё это время остаётся последний кадр.
+                    if (loop) {
+                        codec.flush();
+                        ex.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+                        offsetUs = maxPts + frameUs;
+                        ended = false;
+                        fed = 0;
+                        lastOut = System.nanoTime();
                     }
                 }
             } catch (Throwable t) {

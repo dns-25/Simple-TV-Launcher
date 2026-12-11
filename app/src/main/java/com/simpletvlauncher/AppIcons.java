@@ -34,7 +34,12 @@ final class AppIcons {
         return b;
     }
 
-    /** Картинка обрезается по центру до нужных пропорций и уменьшается. Вызывать в фоне. */
+    /**
+     * Картинка обрезается по центру до нужных пропорций и уменьшается. Вызывать в фоне.
+     * Сохраняется в WebP (в несколько раз меньше PNG, прозрачность остаётся). Имя файла по-прежнему «.png»: формат читается по
+     * содержимому, а прежние значки и резервные копии продолжают работать без переименования.
+     */
+    @SuppressWarnings("deprecation")       // CompressFormat.WEBP есть на всех поддерживаемых версиях, замена появилась только в Android 11
     static boolean set(Context c, String pkg, boolean wide, Uri uri) {
         File dst = file(c, pkg, wide), tmp = new File(c.getFilesDir(), "ic.tmp");
         int tw = wide ? 480 : 384, th = wide ? 270 : 384;
@@ -56,7 +61,7 @@ final class AppIcons {
             Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             float dw = src.getWidth() * sc * k, dh = src.getHeight() * sc * k;
             new Canvas(out).drawBitmap(src, null, new RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), new Paint(Paint.FILTER_BITMAP_FLAG));
-            try (FileOutputStream f = new FileOutputStream(tmp)) { out.compress(Bitmap.CompressFormat.PNG, 100, f); }
+            try (FileOutputStream f = new FileOutputStream(tmp)) { out.compress(Bitmap.CompressFormat.WEBP, 90, f); }
             dst.delete();
             boolean ok = tmp.renameTo(dst);
             version++;

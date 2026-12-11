@@ -114,7 +114,17 @@ public class Prefs {
         }
         e.apply();
     }
-    public void setBgMode(int v) { sp.edit().putInt("bgMode2", v).apply(); }
+    public void setBgMode(int v) { sp.edit().putInt("bgMode2", v).remove("bgHold").apply(); }
+    /**
+     * Тип «Видеофайл» уже выбран, а сам файл ещё нет: на экране остаётся прежний фон, пока человек не выберет видео.
+     * bgMode() — что выбрано в настройках, bgShown() — что рисуется.
+     */
+    public void holdBg(int shown) { sp.edit().putInt("bgHold", shown).apply(); }
+    public int bgShown() {
+        int m = bgMode(), held = sp.getInt("bgHold", 0);
+        return m == 2 && held != 0 ? held : m;
+    }
+    public boolean bgHeld() { return bgShown() != bgMode(); }
     /** Кнопка «Домой» ведёт в этот лаунчер (через службу спецвозможностей; по умолчанию да). */
     public boolean homeKey() { return sp.getBoolean("homeKey", true); }
     public void setHomeKey(boolean v) { sp.edit().putBoolean("homeKey", v).apply(); }
@@ -207,6 +217,9 @@ public class Prefs {
     /** Переход по кругу внутри ряда: с последней плитки вправо — на первую, с первой влево — на последнюю. */
     public boolean cycle() { return sp.getBoolean("cycle", false); }
     public void setCycle(boolean v) { sp.edit().putBoolean("cycle", v).apply(); }
+    /** В контекстном меню приложения напротив названия пишется его версия. */
+    public boolean showAppVersion() { return sp.getBoolean("showAppVersion", false); }
+    public void setShowAppVersion(boolean v) { sp.edit().putBoolean("showAppVersion", v).apply(); }
     /** Вертикальные списки (настройки, «Все приложения», меню) прокручиваются по кругу. */
     public boolean cycleLists() { return sp.getBoolean("cycleLists", false); }
     public void setCycleLists(boolean v) { sp.edit().putBoolean("cycleLists", v).apply(); }

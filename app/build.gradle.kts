@@ -1,4 +1,4 @@
-﻿import groovy.json.JsonSlurper
+import groovy.json.JsonSlurper
 import java.io.ByteArrayOutputStream
 import java.util.Properties
 
@@ -50,8 +50,8 @@ android {
         applicationId = "com.simpletvlauncher"
         minSdk = 24
         targetSdk = 34
-        versionCode = 48
-        versionName = "2.0.1"
+        versionCode = 52
+        versionName = "2.0.2"
     }
 
     signingConfigs {

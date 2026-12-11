@@ -70,7 +70,7 @@ public class BgView extends View {
         Context c = getContext();
         LightWall.sync(c);
         Prefs pr = new Prefs(c);
-        int md = pr.bgMode();
+        int md = pr.bgShown();
         if (md == 1 && !Bg.has(c)) md = Prefs.BG_SOLID;
         if (md == 2 && !Bg.hasVideo(c)) md = Prefs.BG_SOLID;
         String sg = md + ":" + color + ":" + Bg.sig(c);

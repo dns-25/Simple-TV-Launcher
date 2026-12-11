@@ -351,6 +351,9 @@ public class MainActivity extends Activity {
                 HighlightView wanted = ((GlassView) focus).solidFocus ? (grid ? hlGrid : hlTop) : (grid ? hlGridR : hlTopR);
                 if (wanted.getVisibility() != View.VISIBLE || framed != focus) moveHighlight(focus);
             }
+            // Нажали мышью или пальцем: система снимает выделение со всех кнопок, а рамка и белая таблетка оставались на месте —
+            // кнопка выглядела белой с белым текстом или «залипшей» нажатой. Без выделения подсветки быть не должно.
+            if (focus == null) for (HighlightView hv : hls()) if (hv.getVisibility() == View.VISIBLE) hv.hide();
             return true;
         });
         liquid = LiquidGlass.watch(getWindow());
@@ -511,7 +514,7 @@ public class MainActivity extends Activity {
         // Системное подтверждение сопряжения/разрешения закрылось над нашим меню.
         // Фон и сетка уже готовы: не перезагружаем их и не сбрасываем подсветку.
         if (bluetooth != null && bluetooth.panelShown()) {
-            if (prefs.bgMode() == 2) video.play();
+            if (prefs.bgShown() == 2) video.play();
             h.removeCallbacks(tick); h.post(tick);
             bluetooth.resumePanel(); updateBluetooth();
             startNetPoll(); registerNet(); scheduleWallpaper();
@@ -547,7 +550,7 @@ public class MainActivity extends Activity {
 
     private void scheduleWallpaper() {
         h.removeCallbacks(wpTick);
-        if (!resumed || !prefs.wpActive()) return;
+        if (!resumed || !prefs.wpActive() || prefs.bgHeld()) return;   // ждём выбора видео: фон не трогаем
         long every = prefs.wpIntervalMs();
         long left = prefs.wpLast() + every - System.currentTimeMillis();
         if (left <= 0 || left > every) rotateWallpaper();     // срок вышел (или часы переведены назад)
@@ -1293,7 +1296,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------ настройки / данные
     private String sigOf() {
         return prefs.hidden().toString() + prefs.order() + prefs.solid() + prefs.hideCity() + prefs.showDate()
-                + prefs.cols() + prefs.bgMode() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showBluetoothBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
+                + prefs.cols() + prefs.bgShown() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showBluetoothBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
                 + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.anim() + prefs.lightMode() + prefs.showAppsBtn() + prefs.buttonOrder(true) + prefs.buttonOrder(false);
     }
 
@@ -1425,7 +1428,7 @@ public class MainActivity extends Activity {
     /** Режим фона: 1 картинка, 2 видео, 3 сплошной цвет. Без файла — сплошной цвет. */
     private void applyBackground() {
         if (saver.covering != null) return;      // под заставкой фоновое видео не запускается
-        int mode = prefs.bgMode();
+        int mode = prefs.bgShown();
         if (mode == 1 && !Bg.has(this)) mode = Prefs.BG_SOLID;
         if (mode == 2 && !Bg.hasVideo(this)) mode = Prefs.BG_SOLID;
         bg.setMode(mode);
@@ -1540,7 +1543,7 @@ public class MainActivity extends Activity {
     private void appMenu(final AppTile t) {
         if (kidBlocked()) return;
         String[] items = {L.t("Открыть"), L.t("Переместить"), L.t("Скрыть"), L.t("Удалить"), L.t("О приложении")};
-        show(GlassDialog.menu(this, t.item.label, items, i -> {
+        showOver(GlassDialog.menu(this, t.item.label, items, i -> {
             switch (i) {
                 case 0: launch(t.item); break;
                 case 1: startMove(t); break;
@@ -1564,7 +1567,24 @@ public class MainActivity extends Activity {
                     UI.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + t.item.pkg)));
                     break;
             }
-        }));
+        }), prefs.showAppVersion() ? versionOf(t.item.pkg) : null);
+    }
+
+    private String versionOf(String pkg) {
+        try {
+            String v = getPackageManager().getPackageInfo(pkg, 0).versionName;
+            return v == null ? null : v.length() > 24 ? v.substring(0, 23) + "…" : v;
+        } catch (Exception e) { return null; }
+    }
+
+    /**
+     * Меню плитки и значка рисуется в окне самого рабочего стола, а не отдельным системным окном:
+     * на части телевизоров (Artel, Android 9) отдельное окно не появлялось, и экран выглядел зависшим.
+     */
+    private void showOver(GlassDialog d, String note) {
+        d.setTitleNote(note);
+        dialog = d;
+        d.showDimmed(this);
     }
 
     // ------------------------------------------------------------ перемещение приложений
@@ -1594,12 +1614,12 @@ public class MainActivity extends Activity {
         String[] items = g == btnLauncher ? new String[]{L.t("Переместить")} : provider ? new String[]{L.t("Переместить"), L.t("Скрыть"),
                 L.t(g == btnVpn ? "Сменить VPN-клиент" : "Сменить провайдера поиска")}
                 : new String[]{L.t("Переместить"), L.t("Скрыть")};
-        show(GlassDialog.menu(this, g.title, items, i -> {
+        showOver(GlassDialog.menu(this, g.title, items, i -> {
             if (i == 0) startButtonMove(g);
             else if (i == 1) hideButton(g);
             else if (g == btnVpn) pickVpnClient(false);
             else onSearchClick(true);
-        }));
+        }), null);
     }
 
     private void hideButton(GlassView g) {
@@ -1713,6 +1733,10 @@ public class MainActivity extends Activity {
                 return true;
             }
             return super.dispatchKeyEvent(e);
+        }
+        if (dialog instanceof GlassDialog && ((GlassDialog) dialog).inline() && e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (e.getAction() == KeyEvent.ACTION_UP) dialog.dismiss();
+            return true;
         }
         Wake.cancelHomeReturn();     // взяли пульт — сами решают, что на экране. Любое событие: первое нажатие после загрузки может прийти только отпусканием
         int code = e.getKeyCode();      // пока экран пуст, стрелки и ОК ни на что не действуют

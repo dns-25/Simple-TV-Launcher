@@ -631,6 +631,7 @@ public class ManageActivity extends ScreenActivity {
                 case 14: icons(a, 0); break;
             }
         });
+        if (prefs.showAppVersion()) try { dialog.setTitleNote(getPackageManager().getPackageInfo(a.pkg, 0).versionName); } catch (Exception ignored) {}
         dialog.show();
         return dialog;
     }

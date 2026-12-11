@@ -213,6 +213,8 @@ public class SettingsActivity extends ScreenActivity {
         row(L.t("Поднять сразу несколько приложений вверх списка (в меню «Все приложения»)"), () -> String.valueOf(prefs.favs().size()), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("fav", true)));
         toggle(L.t("Открывать приложения сразу вместо отображения контекстного меню (в меню «Все приложения»)"), prefs::oneTap, prefs::setOneTap);
         divider();
+        toggle(L.t("Показывать версию приложения напротив названия"), prefs::showAppVersion, prefs::setShowAppVersion);
+        divider();
         row(L.t("Показать все скрытые приложения"), () -> prefs.hidden().size() + L.t(" скрыто"), this::askShowAll);
         row(L.t("Сбросить порядок плиток (по алфавиту)"), () -> "", this::askResetOrder);
     }
@@ -291,7 +293,7 @@ public class SettingsActivity extends ScreenActivity {
             slider(L.t("Насыщенность"), 0, 100, 10, prefs::bgSat, prefs::setBgSat, " %");
             slider(L.t("Размытие"), 0, 100, 10, prefs::bgBlur, prefs::setBgBlur, " %");
         } else {
-            row(L.t("Выбрать видеофайл (mp4)"), () -> Bg.hasVideo(this) ? L.t("задан") : L.t("не задан"), () ->
+            row(L.t("Выбрать видеофайл (mp4)"), () -> Bg.hasVideo(this) && !prefs.bgHeld() ? L.t("задан") : L.t("не задан"), () ->
                     startActivity(new Intent(this, BgPickerActivity.class).putExtra("video", true)));
             wpRows();
             divider();
@@ -832,15 +834,11 @@ public class SettingsActivity extends ScreenActivity {
         }
         GlassDialog.menu(this, L.t("Тип заднего фона"), names, cur, k -> {
             final int i = order[k];
+            final int shown = prefs.bgShown();
             prefs.setBgMode(i);
+            prefs.setWpLast(System.currentTimeMillis());      // сменили тип фона: интервал автосмены отсчитывается заново
             if (i != 2) SoftVideo.forget(this);
-            else if (!Bg.hasVideo(this) && prefs.wpActive()) {
-                final Prefs w = prefs;
-                Weather.IO.execute(() -> {
-                    Bg.wpNext(this, w);
-                    runOnUiThread(() -> { if (!isDestroyed()) bgView.refresh(prefs.bgColor()); });
-                });
-            }
+            else if (shown != 2) prefs.holdBg(shown);    // на экране ничего не меняется, пока не выбран видеофайл
             bgView.setAccent(prefs.bgColor());
             bgView.syncLook();
             build();
@@ -953,6 +951,7 @@ public class SettingsActivity extends ScreenActivity {
             final boolean ok = Bg.wpNext(this, w);
             runOnUiThread(() -> {
                 wpBusy = false;
+                if (ok && !w.saverScope()) prefs.setBgMode(prefs.bgMode());     // видео выбрано кнопкой «следующее»: показываем его
                 toast(ok ? L.t(w.videoType() ? "Видео сменено" : "Обои сменены") : L.t(w.videoType() ? "Не удалось сменить видео" : "Не удалось сменить обои"));
                 if (ok) bgView.refresh(prefs.bgColor());
             });

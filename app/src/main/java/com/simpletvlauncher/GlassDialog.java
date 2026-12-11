@@ -74,6 +74,32 @@ public class GlassDialog extends Dialog {
         }
     }
 
+    /** Окно лежит слоем поверх самого экрана (см. showIn), своего системного окна у него нет. */
+    boolean inline() { return inlineView != null; }
+
+    /** Бледная подпись в строке заголовка, у правого края: например версия приложения. */
+    void setTitleNote(String note) {
+        if (note == null || note.isEmpty()) return;
+        float s = UI.scale(getContext());
+        LinearLayout panel = (LinearLayout) titleView.getParent();
+        int at = panel.indexOfChild(titleView);
+        ViewGroup.LayoutParams old = titleView.getLayoutParams();
+        panel.removeViewAt(at);
+        LinearLayout line = new LinearLayout(getContext());
+        line.addView(titleView, new LinearLayout.LayoutParams(0, -1, 1f));
+        TextView n = UI.text(getContext(), note, 28 * s, 0x99FFFFFF, GlassView.REG);
+        n.setGravity(Gravity.CENTER_VERTICAL);
+        n.setPadding(Math.round(24 * s), 0, titleView.getPaddingLeft(), 0);
+        line.addView(n, new LinearLayout.LayoutParams(-2, -1));
+        panel.addView(line, at, old);
+    }
+
+    /** То же, что showIn, с затемнением экрана под окном, как у обычного окна. */
+    void showDimmed(android.app.Activity activity) {
+        showIn(activity);
+        inlineView.setBackgroundColor(0x4D000000);
+    }
+
     void showIn(android.app.Activity activity) {
         inlineHost = (ViewGroup) activity.findViewById(android.R.id.content);
         previousFocus = activity.getCurrentFocus();

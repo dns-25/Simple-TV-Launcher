@@ -136,7 +136,7 @@ public class BgPickerActivity extends ScreenActivity {
         if (f.n < 2) { Toast.makeText(this, L.t(video ? "В папке должно быть минимум 2 видео" : "В папке должно быть минимум 2 изображения"), Toast.LENGTH_SHORT).show(); return; }
         Toast.makeText(this, L.t("Применяю фон…"), Toast.LENGTH_SHORT).show();
         final Prefs w = wp();
-        final int type = video ? 2 : 1, before = saver ? prefs.saverType() : prefs.bgMode();
+        final int type = video ? 2 : 1, before = saver ? prefs.saverType() : prefs.bgMode(), shown = prefs.bgShown();
         Weather.IO.execute(() -> {
             // тип фона выбирается раньше папки: у картинок и у видео записи о папке разные
             if (saver) prefs.setSaverType(type); else prefs.setBgMode(type);
@@ -146,6 +146,7 @@ public class BgPickerActivity extends ScreenActivity {
             if (!ok) {
                 w.clearWpFolder();
                 if (saver) prefs.setSaverType(before); else prefs.setBgMode(before);
+                if (!saver && shown != before) prefs.holdBg(shown);
             }
             runOnUiThread(() -> {
                 Toast.makeText(this, ok ? L.t(video ? "Автосмена видео включена" : "Автосмена обоев включена") : L.t("Не удалось прочитать файл"), Toast.LENGTH_SHORT).show();
@@ -352,6 +353,7 @@ public class BgPickerActivity extends ScreenActivity {
         Weather.IO.execute(() -> {
             final boolean ok = saver ? Bg.setSaver(this, uri, video) : video ? Bg.setVideo(this, uri) : Bg.setImage(this, uri);
             if (ok && !saver) prefs.setBgMode(video ? 2 : 1);
+            if (ok) wp().setWpLast(System.currentTimeMillis());      // выбрано вручную: автосмена отсчитывает интервал заново
             runOnUiThread(() -> {
                 Toast.makeText(this, ok ? L.t(saver ? "Заставка установлена" : "Фон установлен") : L.t("Не удалось прочитать файл"), Toast.LENGTH_SHORT).show();
                 if (ok) {
