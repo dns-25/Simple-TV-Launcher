@@ -37,6 +37,7 @@ final class Saver {
     FrameLayout view;       // не null — заставка запущена (готовится или уже на экране)
     FrameLayout covering;   // не null — она закрыла экран целиком, под ней ничего не рисуется
     private VideoBg video;
+    private ImageView veil; // прямой вывод: первый кадр ролика над видео, пока оно запускается
     private ImageView image;
     private Face face;
     private boolean appeared;
@@ -130,8 +131,14 @@ final class Saver {
         appeared = false;
         view = new FrameLayout(a);
         view.setBackgroundColor(0xFF000000);
-        view.setAlpha(0.004f);          // при нуле видео не отрисовывается и первый кадр не приходит
-        if (isVideo) {
+        final boolean direct = isVideo && p.videoDirect();
+        view.setAlpha(direct ? 0f : 0.004f);          // при нуле видео не отрисовывается и первый кадр не приходит
+        if (direct) {
+            // прямой вывод не умеет проявляться вместе со всей заставкой: сначала плавно проявляется первый кадр ролика,
+            // а уже под ним запускается видео
+            view.addView(veil = new ImageView(a));
+            veil.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        } else if (isVideo) {
             host.hold();
             video = new VideoBg(a);
             video.firstFrame = () -> h.post(appear);
@@ -151,6 +158,31 @@ final class Saver {
         view.addView(shade, new FrameLayout.LayoutParams(-1, -1));
         view.addView(face = new Face(a, p), new FrameLayout.LayoutParams(-1, -1));
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        if (direct) {
+            host.hold();
+            final FrameLayout v = view;
+            new Thread(() -> {
+                final Bitmap first = VideoBg.poster(f);
+                h.post(() -> {
+                    if (view != v) return;
+                    veil.setImageBitmap(first);
+                    v.animate().alpha(1f).setDuration(first == null ? FADE_OUT : FADE_IN).withEndAction(() -> { if (view == v) startDirect(f); });
+                });
+            }).start();
+        }
+    }
+
+    /** Первый кадр уже на экране: под ним запускается видео прямого вывода, кадр растворится, когда оно пойдёт. */
+    private void startDirect(File f) {
+        covering = view;
+        host.covered();             // сначала освобождаются поверхность и декодер фона
+        video = new VideoBg(a);
+        video.firstFrame = () -> h.post(appear);
+        view.addView(video, 0);
+        video.setSource(f);
+        video.play();
+        h.postDelayed(appear, GIVE_UP_MS);
+        root.invalidate();
     }
 
     private void appear() {
@@ -160,7 +192,9 @@ final class Saver {
         h.removeCallbacks(appear);
         h.removeCallbacks(freeDecoder);
         host.starting();
-        v.animate().alpha(1f).setDuration(FADE_IN).withEndAction(() -> {
+        if (veil != null) {                 // прямой вывод: растворяется только завеса
+            veil.animate().alpha(0f).setStartDelay(120).setDuration(200);
+        } else v.animate().alpha(1f).setDuration(FADE_IN).withEndAction(() -> {
             if (view != v) return;
             covering = v;
             host.covered();
@@ -243,12 +277,14 @@ final class Saver {
         video = null;
         image = null;
         face = null;
+        final boolean direct = veil != null;
+        veil = null;
         old.animate().cancel();
         Runnable drop = () -> {
             if (v != null) v.stop();
             root.removeView(old);
         };
-        if (fade && was) {
+        if (fade && was && !direct) {      // поверхность прямого вывода не растворяется вместе с видом
             if (v != null) v.pause();           // кадр остаётся на месте, пока растворяется
             old.animate().alpha(0f).setDuration(FADE_OUT).withEndAction(drop);
         } else drop.run();

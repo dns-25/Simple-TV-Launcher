@@ -114,6 +114,10 @@ public class Prefs {
         }
         e.apply();
     }
+    /** Видео (фон и заставка) выводится прямо на экран, см. VideoBg. */
+    public boolean videoDirect() { return sp.getBoolean("videoDirect", false); }
+    public void setVideoDirect(boolean v) { sp.edit().putBoolean("videoDirect", v).apply(); }
+
     public void setBgMode(int v) { sp.edit().putInt("bgMode2", v).remove("bgHold").apply(); }
     /**
      * Тип «Видеофайл» уже выбран, а сам файл ещё нет: на экране остаётся прежний фон, пока человек не выберет видео.

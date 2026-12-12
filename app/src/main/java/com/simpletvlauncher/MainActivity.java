@@ -306,7 +306,11 @@ public class MainActivity extends Activity {
         root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
         saver = new Saver(this, root, new Saver.Host() {
             @Override public void starting() { liquid.hold(true); }      // стеклянная пластина лежит поверх окна и перекрыла бы заставку
-            @Override public void covered() { MainActivity.this.video.stop(); }
+            @Override public void covered() {
+                MainActivity.this.video.stop();
+                // поверхность прямого вывода лежит под окном и иначе просвечивала бы сквозь видео заставки
+                if (MainActivity.this.video.direct()) MainActivity.this.video.setVisibility(View.GONE);
+            }
             @Override public void restore() { liquid.hold(false); applyBackground(); }
             @Override public boolean blocked() { return saverBlocked(); }
             @Override public void hold() { MainActivity.this.video.pause(); }

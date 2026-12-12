@@ -213,7 +213,7 @@ public class SettingsActivity extends ScreenActivity {
         row(L.t("Поднять сразу несколько приложений вверх списка (в меню «Все приложения»)"), () -> String.valueOf(prefs.favs().size()), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("fav", true)));
         toggle(L.t("Открывать приложения сразу вместо отображения контекстного меню (в меню «Все приложения»)"), prefs::oneTap, prefs::setOneTap);
         divider();
-        toggle(L.t("Показывать версию приложения напротив названия"), prefs::showAppVersion, prefs::setShowAppVersion);
+        toggle(L.t("Показывать версию приложения напротив названия (в контекстном меню)"), prefs::showAppVersion, prefs::setShowAppVersion);
         divider();
         row(L.t("Показать все скрытые приложения"), () -> prefs.hidden().size() + L.t(" скрыто"), this::askShowAll);
         row(L.t("Сбросить порядок плиток (по алфавиту)"), () -> "", this::askResetOrder);
@@ -295,12 +295,25 @@ public class SettingsActivity extends ScreenActivity {
         } else {
             row(L.t("Выбрать видеофайл (mp4)"), () -> Bg.hasVideo(this) && !prefs.bgHeld() ? L.t("задан") : L.t("не задан"), () ->
                     startActivity(new Intent(this, BgPickerActivity.class).putExtra("video", true)));
+            directRow();
             wpRows();
             divider();
             slider(L.t("Затемнение"), 0, 100, 10, prefs::bgDim, prefs::setBgDim, " %");
             vignetteSlider(false);
-            slider(L.t("Насыщенность"), 0, 100, 10, prefs::bgSat, prefs::setBgSat, " %");
+            if (!prefs.videoDirect())       // при прямом выводе видео не перекрашивается
+                slider(L.t("Насыщенность"), 0, 100, 10, prefs::bgSat, prefs::setBgSat, " %");
         }
+    }
+
+    private GlassView directView;
+
+    private void directRow() {
+        directView = row(L.t("Использовать прямой вывод видео (если ломается фон)"), () -> L.t(prefs.videoDirect() ? "Вкл" : "Выкл"), () -> {
+            prefs.setVideoDirect(!prefs.videoDirect());
+            bgView.syncLook();
+            build();
+            directView.requestFocus();
+        });
     }
 
     private GlassView saverRow, saverOnRow, offOnRow, saverTimeRow, offTimeRow;
@@ -361,6 +374,7 @@ public class SettingsActivity extends ScreenActivity {
             else GlassDialog.menu(this, L.t("Выбрать изображение"), sources(), i ->
                     startActivity(i == 0 ? pick : new Intent(this, WallhavenActivity.class).putExtra("saver", true))).show();
         });
+        if (video && prefs.bgMode() != 2) directRow();      // фон не видео: настройка нужна заставке
         wpRows();
         divider();
         offRows();
