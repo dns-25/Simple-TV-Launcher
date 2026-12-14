@@ -20,7 +20,7 @@
 <img width="1920" height="1080" alt="photo_9_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/ec2aaceb-6579-4fc5-a386-59ba31de55d1" />
 </details>
 
-**Завантажити:** [остання версія в Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Обговорення (російською):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [Встановлення](#встановлення) · [Відомі проблеми](#відомі-проблеми)
+**Завантажити:** [остання версія в Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Обговорення (російською):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772)
 
 ## Можливості
 
