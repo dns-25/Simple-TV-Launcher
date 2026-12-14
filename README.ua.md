@@ -5,12 +5,12 @@
 Легкий лаунчер для Android TV у стилі tvOS: «матове скло», плитки застосунків, погода, швидкі налаштування. Без AndroidX, важить трохи більше 200 КБ.
 
 <img width="1920" height="1080" alt="photo_1_2026-11-20_23-49-09" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />
-<img width="1920" height="1080" alt="photo_2_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/55f39c73-cec2-42e0-9300-83f936d00d95" />
 
 <details>
 
 <summary>Ще скриншоти</summary>
 
+<img width="1920" height="1080" alt="photo_2_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/55f39c73-cec2-42e0-9300-83f936d00d95" />
 <img width="1920" height="1080" alt="photo_3_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/dd6abf04-b92a-4f22-80e2-b3933fec77cb" />
 <img width="1920" height="1080" alt="photo_4_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/cbd59b69-8d66-411f-a8ce-77eab5dc9fac" />
 <img width="1920" height="1080" alt="photo_5_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/b92c3e6d-cc80-463a-970e-f8d062f7575a" />
@@ -23,6 +23,9 @@
 **Завантажити:** [остання версія в Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Обговорення (російською):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [Встановлення](#встановлення) · [Відомі проблеми](#відомі-проблеми)
 
 ## Можливості
+
+<details>
+<summary>Показати</summary>
 
 **Безкоштовний, легкий і швидкий.** Без каналів, рекомендацій, зайвих сервісів та реклами.
 
@@ -71,7 +74,12 @@
 - Резервні копії з наочним описом кожної збереженої версії, відновлення та скидання до заводських налаштувань
 - Російська, українська та англійська мови (за мовою системи або на вибір), 12- і 24-годинний формат часу
 
+</details>
+
 ## Встановлення
+
+<details>
+<summary>Показати</summary>
 
 Найзручніше ставити лаунчер прямо зі смартфона через ADB — застосунком **[atvTools](https://4pda.to/forum/index.php?showtopic=1116078)** або **[FastInstaller](https://4pda.to/forum/index.php?showtopic=1118973)** (посилання ведуть на 4PDA, російською). Комп'ютер, флешка та root не потрібні.
 
@@ -137,7 +145,12 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 ### Оновлення
 Встановіть новий apk поверх старого будь-яким із цих способів — налаштування збережуться. Перевірити, чи вийшла нова версія: **Системні налаштування** → **Перевірити наявність оновлень**.
 
+</details>
+
 ## Відомі проблеми
+
+<details>
+<summary>Показати</summary>
 
 ### 1. Затримки та «залипання» кнопок пульта
 На деяких пристроях після надання доступу до спеціальних можливостей і ввімкнення обробника кнопки «Додому» з'являються затримки та «залипання» кнопок пульта в усіх застосунках. Проблема не саме в Simple TV Launcher, а в особливостях роботи Android TV: щоб кнопка «Додому» вела в наш лаунчер, службі треба перехоплювати натискання клавіш буквально в усіх застосунках. Через це навіть на потужних пристроях можливі підвисання (в автора проявилися на телевізорі Philips 50PUS8506/60).
@@ -180,10 +193,22 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 ### 7. Помилка під час перемикання HDMI на HyperOS (Xiaomi)
 У версії 2.0.4 додано додаткові способи перемикання джерел, але на HyperOS вони ще не перевірені. Якщо помилка лишилася, напишіть модель телевізора в [Issues](https://github.com/dns-25/Simple-TV-Launcher/issues).
 
+</details>
+
 ## Шпалери
+
+<details>
+<summary>Показати</summary>
+
 Добірка шпалер для головного екрана: [Google Диск](https://drive.google.com/file/d/1ou_BwechTGbiR9tA5E9WUOuZsPeq6Zew/). Колір і фактура шпалер впливають на вигляд усього лаунчера, тож спробуйте поєднувати їх із розмиттям, затемненням і насиченістю. Відеофони можна взяти, наприклад, [тут](https://ihaqdonate.com/resources/backgrounds); краще конвертувати їх у mp4: так вони менше важать, і лаунчер їх точно побачить. Шпалери та відеофони достатньо покласти у внутрішню пам'ять, застосунок знайде їх сам.
 
+</details>
+
 ## Збірка
+
+<details>
+<summary>Показати</summary>
+
 Потрібні Android Studio (або JDK 17+ і Android SDK) та Gradle 9.x.
 
 ```
@@ -202,6 +227,8 @@ keyPassword=...
 Цей файл і `.jks` перелічені в `.gitignore` і не повинні потрапляти до репозиторію.
 
 Тестувалося на: RockTek G2, Mecool KM2 Deluxe, Xiaomi TV A Pro 2026, Philips 50PUS8506/60. minSdk 24.
+
+</details>
 
 ## Ліцензія
 MIT, див. [LICENSE](LICENSE).
