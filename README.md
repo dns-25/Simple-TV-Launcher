@@ -20,7 +20,7 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 <img width="1920" height="1080" alt="photo_9_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/ec2aaceb-6579-4fc5-a386-59ba31de55d1" />
 </details>
 
-**Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772)
+**Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [How to Install](#how-to-install) · [Known issues](#known-issues)
 
 ## Features
 
@@ -70,6 +70,115 @@ The widget expands for long city names. The first line shows "Feels like −22 �
 ### Backup and languages
 - Backups with a clear description of what each saved version contains, restore, and a reset to factory settings
 - Russian, Ukrainian and English UI (follows the system language or can be chosen manually), 12/24-hour clock
+
+## How to Install
+
+The easiest way is to install the launcher straight from your smartphone over ADB, using **[atvTools](https://4pda.to/forum/index.php?showtopic=1116078)** or **[FastInstaller](https://4pda.to/forum/index.php?showtopic=1118973)** (the links lead to 4PDA, in Russian). No computer, USB stick or root needed.
+
+> Why this way: if the apk is not installed over ADB (from a USB stick, for example), the system may switch accessibility off by itself, and the Home button and autostart stop working without it.
+
+### What you need
+- An Android TV / Google TV television or box and a smartphone **on the same Wi-Fi network** (the TV may be wired to the same router)
+- atvTools or FastInstaller on the smartphone
+- **VPN turned off** on both the smartphone and the TV or box, otherwise atvTools / FastInstaller will not find the TV
+- The apk from [Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest), downloaded to the smartphone.
+
+### Step 1. Enable debugging on the TV
+1. Open **Settings** → **Device Preferences** → **About** (on Google TV: **Settings** → **System** → **About**).
+2. Press **Build** (**Android TV OS build**) 7 times, until the TV says you are a developer.
+3. Go back, open **Developer options** and turn on **USB debugging**. If there is a separate **Network debugging** item, turn it on too.
+
+Menu names differ a little between firmwares.
+
+### Step 2. Find the TV's IP address
+**Settings** → **Network & Internet** → your connection. You need an address like `192.168.1.25`.
+
+### Step 3. Connect from the smartphone
+1. Start atvTools or FastInstaller.
+2. Enter the TV's IP address and connect (the app may also find the TV by itself).
+3. The TV shows **"Allow USB debugging?"**. Tick **"Always allow from this computer"** and press **OK**.
+
+### Step 4. Install the apk
+- **atvTools:** open the **Install** tab, choose the downloaded apk and wait for the installation to finish.
+- **FastInstaller:** choose apk installation, pick the downloaded file and wait for the installation to finish.
+
+### Step 5. Set up the launcher
+1. Start **Simple TV Launcher** on the TV (it appears in the app list).
+2. Grant accessibility access: press the notice in the launcher → **Open "Accessibility"** → turn on **Simple TV Launcher**. It is needed for the Home button, autostart at boot and the sleep timer.
+3. Check these items in **Launcher settings** → **System settings**:
+   - **Home button opens Simple TV Launcher**
+   - **Start the launcher when the device turns on**
+
+Before turning everything on, read [Known issues](#known-issues): on some devices it is better not to enable Home button interception.
+
+### Step 6 (optional). Make the launcher the default
+Try the normal way first: **System settings** → **Change the default launcher**.
+
+If your device offers no such choice, run this in the atvTools shell:
+
+```
+cmd package set-home-activity com.simpletvlauncher/.MainActivity
+```
+
+### Step 7 (optional). Disable the stock launcher
+This gets rid of remote control lag, but do it only after Simple TV Launcher is installed and runs. Keep debugging enabled afterwards: you need it to undo this.
+
+| System | Disable | Restore |
+| --- | --- | --- |
+| Android TV | `pm disable-user --user 0 com.google.android.tvlauncher` | `pm enable com.google.android.tvlauncher` |
+| Google TV | `pm disable-user --user 0 com.google.android.apps.tv.launcherx` | `pm enable com.google.android.apps.tv.launcherx` |
+
+Press Home. If Simple TV Launcher opens, you are done. If the screen stays black, restore the stock launcher with the command from the table.
+
+### Other ways to install
+- **From a computer:** ADB App Control, or `adb install SimpleTVLauncher.apk` (use the name of the file you downloaded). Run the commands from steps 6 and 7 with `adb shell` in front.
+- **From a USB stick or a file manager:** works, but the system may switch accessibility off.
+
+### Updating
+Install the new apk over the old one in any of these ways; your settings are kept. To check for a new version: **System settings** → **Check for updates**.
+
+## Known issues
+
+### 1. Remote control lag and "stuck" buttons
+On some devices, after accessibility access is granted and Home button handling is on, the remote lags and its buttons "stick" in every app. This is not specific to Simple TV Launcher but to how Android TV works: for Home to open our launcher, the service has to intercept key presses in all apps. Even powerful devices can stutter because of that (the author saw it on a Philips 50PUS8506/60).
+
+**What to do**
+
+If your stock launcher is already disabled, turn off **Home button opens Simple TV Launcher**. Autostart at boot keeps working (it is a separate option) and the lag goes away.
+
+If the stock launcher is enabled, you can carefully disable it (the "Android TV Home" process) and see how it goes. Do it over ADB only, see [step 7](#step-7-optional-disable-the-stock-launcher). Press Home afterwards: if Simple TV Launcher opens even without accessibility, great, leave it that way. If you get an endless black screen (seen on TCL televisions), enable the stock launcher again.
+
+If you don't want to disable the stock launcher, keep the option on and live with the occasional lag. Disabling it is nothing dangerous: a factory reset brings it back. Also, many devices have no lag at all: the author sees none on a RockTek box or a Xiaomi TV.
+
+### 2. Volume changes only one step per press
+On some devices holding the volume button no longer works: each press changes the volume by one step. This is another Android limitation, caused either by granting accessibility access at all or by Home button interception; which of the two is still to be confirmed.
+
+**What to do**
+
+- **TV box:** disable the stock launcher (see [step 7](#step-7-optional-disable-the-stock-launcher)) and don't grant the app accessibility access at all.
+- **Television:** still grant accessibility for autostart, but keep Home button interception off if you can disable the stock launcher.
+
+**Help wanted:** if you have this problem, turn off **Home button opens Simple TV Launcher** while keeping accessibility granted, and try holding the volume button. If it still fails, revoke accessibility for the launcher and try again. Please report which step helped and your device model in [Issues](https://github.com/dns-25/Simple-TV-Launcher/issues) or on [4PDA](https://4pda.to/forum/index.php?showtopic=1129772).
+
+### 3. Can't change the Google account
+On Google TV 14, disabling the stock launcher may leave you unable to add, remove or switch Google accounts. Other launchers have the same problem: in Google TV 14 the account picker is built into the stock launcher.
+
+**What to do**
+
+- **Option 1:** keep the stock launcher enabled and open ours through accessibility. Issues 1 and 2 may then appear.
+- **Option 2:** install [MicroG](https://4pda.to/forum/index.php?showtopic=724118), a third-party implementation of Google Play services that does not depend on the stock launcher.
+
+### 4. Accessibility switches itself off
+This happens when the apk was not installed over ADB. Reinstall with atvTools or FastInstaller as described above.
+
+### 5. The video background breaks up or freezes
+Seen on some televisions (Xiaomi Mi TV A2 4K, for example). In the **Design** settings turn on **Use direct video output (if the background breaks)**.
+
+### 6. Another HDMI device takes over the screen after a restart
+A box connected over HDMI with CEC enabled may grab the screen after the TV has started. In **System settings** enable **Bring the launcher back after a restart** or **Switch again after a restart**.
+
+### 7. Error when switching HDMI on HyperOS (Xiaomi)
+Version 2.0.4 adds more ways to switch inputs, but they have not been verified on HyperOS yet. If the error is still there, please report your TV model in [Issues](https://github.com/dns-25/Simple-TV-Launcher/issues).
 
 ## Wallpapers
 A [wallpaper pack on Google Drive](https://drive.google.com/file/d/1ou_BwechTGbiR9tA5E9WUOuZsPeq6Zew/) for the home screen. Their color and texture shape the look of the whole launcher, so try them together with blur, dimming and saturation. Video backgrounds can be found, for example, [here](https://ihaqdonate.com/resources/backgrounds); converting them to mp4 keeps them small and makes sure the launcher picks them up. Just put wallpapers and video backgrounds into internal storage and the app will find them.
