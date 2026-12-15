@@ -4,7 +4,7 @@
 
 A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tiles, weather, quick settings. No AndroidX.
 
-**Current source version: 2.0.4.** Interface languages: Russian, English, Ukrainian and Vietnamese.
+**Current source version: 2.2.0.** Interface languages: Russian, English, Ukrainian and Vietnamese.
 
 
 <img width="1920" height="1080" alt="photo_1_2026-11-20_23-49-09" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />

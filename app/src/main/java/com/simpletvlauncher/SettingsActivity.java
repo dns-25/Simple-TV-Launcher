@@ -108,7 +108,6 @@ public class SettingsActivity extends ScreenActivity {
                     final int p = i;
                     menuRows.add(row(pageName(i), () -> "", () -> openPage(p)));
                 }
-                row(L.t("Поддержать автора"), () -> "", this::showDonate);
         }
         refresh();
     }
@@ -484,12 +483,6 @@ public class SettingsActivity extends ScreenActivity {
         }
         divider();
         row(L.t("О приложении"), () -> L.t("версия ") + versionName(), this::showAbout);
-    }
-
-    private void showDonate() {
-        GlassDialog.picture(this, L.t("Поддержать автора приложения"), L.t("Simple TV Launcher — полностью бесплатное приложение. Весь его функционал доступен сразу и без каких-либо платежей. Поддержка автора не даст вам никаких дополнительных плюшек, а лишь позволит выразить свою благодарность.")
-                + "\n\n" + L.t("Если вас это устраивает, можете отсканировать QR-код с телефона и пожертвовать на дальнейшее развитие приложения любую сумму от 50 руб. Поддерживается оплата по СБП и через реквизиты банковской карты. Заранее спасибо!"),
-                new DonateQr(), L.t("Закрыть")).show();
     }
 
     private GlassView autoRow, inputRow, bootRow;
@@ -1156,15 +1149,13 @@ public class SettingsActivity extends ScreenActivity {
     }
 
     // ------------------------------------------------------------ о приложении
-    static final String GITHUB = "https://github.com/dns-25/Simple-TV-Launcher";
-    static final String FORUM = "https://4pda.to/forum/index.php?showtopic=1129772";
+    static final String GITHUB = "https://github.com/vinh97/Simple-TV-Launcher";
 
     private void showAbout() {
         StringBuilder sb = new StringBuilder();
         sb.append(L.t("Версия: ")).append(versionName());
-        sb.append("\n").append(L.t("Автор: ")).append("dns-25");
+        sb.append("\n").append(L.t("Автор: ")).append("vinh97");
         if (!GITHUB.isEmpty()) sb.append("\nGitHub: ").append(GITHUB);
-        sb.append("\n4PDA: ").append(FORUM);
         // ссылки только текстом: с телевизора их всё равно никто не откроет
         GlassDialog.info(this, "Simple TV Launcher", sb.toString(), new String[]{L.t("Закрыть")}, i -> {}).show();
     }
