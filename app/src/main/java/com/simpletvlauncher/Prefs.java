@@ -506,6 +506,8 @@ public class Prefs {
     public void setShowWeather(boolean v) { sp.edit().putBoolean("showWeather", v).apply(); }
     public boolean showDate() { return sp.getBoolean("date", true); }
     public void setShowDate(boolean v) { sp.edit().putBoolean("date", v).apply(); }
+    public boolean showLunar() { return sp.getBoolean("showLunar", false); }
+    public void setShowLunar(boolean v) { sp.edit().putBoolean("showLunar", v).apply(); }
 
     /** Цвета фона и их яркие пары — для плашек плиток без баннера. */
     public static final String[] SOLID_NAMES = {"Чёрный", "Пурпур", "Океан", "Изумруд", "Графит", "Закат", "Индиго", "Бордо", "Бирюза"};
@@ -544,9 +546,9 @@ public class Prefs {
     void setButtonOrder(boolean top, List<String> order) { sp.edit().putString(top ? "topOrder" : "panelOrder", join(order)).apply(); }
 
     // ---- провайдер погоды ----
-    public static final String[] W_NAMES = {"MET Norway", "7Timer!", "DWD (Brightsky)"};
-    /** 0 MET Norway (по умолчанию), 1 7Timer!, 2 DWD через Brightsky. */
-    public int wProvider() { return Math.max(0, Math.min(2, sp.getInt("wProv3", 0))); }
+    public static final String[] W_NAMES = {"MET Norway", "7Timer!", "DWD (Brightsky)", "Open-Meteo"};
+    /** 0 MET Norway (по умолчанию), 1 7Timer!, 2 DWD через Brightsky, 3 Open-Meteo. */
+    public int wProvider() { return Math.max(0, Math.min(W_NAMES.length - 1, sp.getInt("wProv3", 0))); }
     public void setWProvider(int v) { sp.edit().putInt("wProv3", v).apply(); clearWeather(); }
     public String providerName() { return W_NAMES[wProvider()]; }
 
@@ -584,7 +586,7 @@ public class Prefs {
     public int bgBlur() { return sp.getInt("bgBlur", 0); }
     public void setBgBlur(int v) { sp.edit().putInt("bgBlur", v).apply(); }
 
-    // ---- язык: "auto" (по системе), "ru", "en" ----
+    // ---- язык: "auto" (по системе), "ru", "en", "uk", "vi" ----
     public String lang() { return sp.getString("lang", "auto"); }
     public void setLang(String v) { sp.edit().putString("lang", v).apply(); }
 

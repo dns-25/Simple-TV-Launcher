@@ -1,3 +1,6 @@
+The "tvOS-style animations" option (floating glass highlight and spring motion)
+is adapted from CleanYourTV: https://github.com/Gathin23/cleanyourtv
+
 MIT License
 
 Copyright (c) 2026 Gathin
