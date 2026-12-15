@@ -2233,8 +2233,7 @@ public class MainActivity extends Activity {
     /** Две строки виджета. Город скрыт — на его месте состояние погоды, и точка-разделитель в верхней строке не нужна. */
     private String[] weatherLines(Weather.Pt p) {
         String status = p.desc == null ? "" : p.desc;
-        // со скрытым городом это единственная строка с числом под крупной температурой — с единицами; иначе они не нужны
-        String feel = p.feel == null ? "" : L.t("Ощущается как") + " " + (prefs.hideCity() ? Weather.temp(p.feel) : Weather.tempNumber(p.feel));
+        String feel = p.feel == null ? "" : L.t("Ощущается как") + " " + Weather.temp(p.feel);
         String both = feel.isEmpty() ? status : status.isEmpty() ? feel : feel + " · " + status;
         if (!prefs.hideCity()) return new String[]{both, wd.city == null ? "" : wd.city};
         return feel.isEmpty() ? new String[]{status, ""} : new String[]{feel, status};
