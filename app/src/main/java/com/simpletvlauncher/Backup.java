@@ -45,10 +45,14 @@ public final class Backup {
         public String problem = "";
     }
 
+    public static String suggestedName() {
+        return PREFIX + "-" + new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(new java.util.Date()) + ".zip";
+    }
+
     /** Создаёт копию в «Загрузках» (каждая — отдельным файлом с датой). Возвращает место сохранения. */
     public static String save(Context c) throws Exception {
         byte[] data = build(c);
-        String name = PREFIX + "-" + new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(new java.util.Date()) + ".zip";
+        String name = suggestedName();
         if (Build.VERSION.SDK_INT >= 29) {
             ContentResolver cr = c.getContentResolver();
             ContentValues v = new ContentValues();
@@ -64,6 +68,14 @@ public final class Backup {
             try (FileOutputStream o = new FileOutputStream(new File(dir, name))) { o.write(data); }
         }
         return L.t("Загрузки/") + name;
+    }
+
+    public static void saveTo(Context c, Uri uri) throws Exception {
+        byte[] data = build(c);
+        try (OutputStream o = c.getContentResolver().openOutputStream(uri, "w")) {
+            if (o == null) throw new Exception(L.t("не удалось создать файл"));
+            o.write(data);
+        }
     }
 
     /** Список копий в «Загрузках», новые первыми. */

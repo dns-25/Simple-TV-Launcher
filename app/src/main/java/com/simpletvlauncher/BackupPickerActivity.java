@@ -89,6 +89,7 @@ public class BackupPickerActivity extends ScreenActivity {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             try { startActivityForResult(i, PICK); } catch (Throwable t) { Toast.makeText(this, L.t("Системный проводник недоступен"), Toast.LENGTH_LONG).show(); }
         });
+        actionRow(L.t("Открыть с помощью…"), this::chooseWithApp);
         if (items.isEmpty()) {
             String msg = L.t("Копий в «Загрузках» не видно. Если они там есть, значит Android скрывает файлы, созданные другой установкой приложения: разрешите доступ ко всем файлам или выберите файл вручную. Иначе создайте новую копию в настройках.");
             TextView t = UI.text(this, msg, 28 * s, 0x99FFFFFF, GlassView.REG);
@@ -133,6 +134,24 @@ public class BackupPickerActivity extends ScreenActivity {
     }
 
     private static final int PICK = 72;
+
+    private void chooseWithApp() {
+        final String mimeType = "*/*";
+        final List<FilePickerApps.App> handlers = FilePickerApps.find(this, mimeType);
+        if (handlers.isEmpty()) {
+            Toast.makeText(this, L.t("Не найдено приложение для выбора этого файла"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[handlers.size()];
+        for (int i = 0; i < handlers.size(); i++) labels[i] = handlers.get(i).label;
+        GlassDialog.menu(this, L.t("Открыть с помощью"), labels, index -> {
+            try {
+                startActivityForResult(FilePickerApps.intent(handlers.get(index), mimeType), PICK);
+            } catch (android.content.ActivityNotFoundException | SecurityException e) {
+                Toast.makeText(this, L.t("Не удалось открыть приложение для выбора файла"), Toast.LENGTH_LONG).show();
+            }
+        }).show();
+    }
 
     private void actionRow(String label, Runnable r) {
         GlassView g = new GlassView(this);
