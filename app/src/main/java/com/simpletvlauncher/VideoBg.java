@@ -7,19 +7,31 @@ import android.graphics.SurfaceTexture;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.media.MediaMetadataRetriever;
+import android.widget.ImageView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Gravity;
 import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.TextureView;
+import android.widget.FrameLayout;
 
 import java.io.File;
 import java.nio.ByteBuffer;
 
 /**
- * Беззвучное видео на фоне (mp4), обрезка по центру. Зацикливание — без пауз: декодер не пересоздаётся и не сбрасывается,
- * в конце файла экстрактор просто перематывается на начало, а метки времени продолжают расти.
+ * Беззвучное видео на фоне (mp4), обрезка по центру. Зацикливание — декодер не пересоздаётся: в конце файла он
+ * сбрасывается (flush), экстрактор перематывается на начало, а метки времени продолжают расти.
  * При уходе из лаунчера видео ставится на паузу (декодер остаётся), поэтому возврат мгновенный.
  * Но на слабых устройствах система может забрать декодер у скрытого лаунчера (например, для YouTube) — тогда он создаётся заново.
+ *
+ * Два способа вывода. Обычный — TextureView: кадры проходят через отрисовку лаунчера (насыщенность, растворение при смене).
+ * «Прямой вывод» (настройка) — SurfaceView: кадры уходят на экран мимо лаунчера. Нужен телевизорам, на которых обычный
+ * вывод застывает или рассыпается.
  */
-public class VideoBg extends TextureView implements TextureView.SurfaceTextureListener {
+public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureListener, SurfaceHolder.Callback {
     private static final long[] RETRY_MS = {150, 700, 1500, 3000, 6000};    // паузы между попытками: чужой декодер освобождается не сразу
 
     private File file;
@@ -29,41 +41,201 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
     private int fails;      // сколько раз подряд декодер сорвался, так ничего толком и не показав
 
     private final Runnable retry = new Runnable() {
-        @Override public void run() { if (wantPlay && !paused && worker == null && isAvailable()) startWorker(); }
+        @Override public void run() { if (wantPlay && !paused && worker == null && ready()) startWorker(); }
     };
+
+    private TextureView texture;        // обычный вывод; при прямом — null
+    private SurfaceView surface;        // прямой вывод; при обычном — null
+    private boolean surfaceReady;
+    private ImageView cover;            // прямой вывод: первый кадр ролика, пока декодер запускается (иначе чёрный экран)
+    private android.graphics.Paint look;    // насыщенность (только обычный вывод)
 
     public VideoBg(Context c) {
         super(c);
-        setSurfaceTextureListener(this);
         setFocusable(false);
+        output();
+    }
+
+    /** Видео уходит на экран напрямую. */
+    boolean direct() { return surface != null; }
+
+    /** Вид под выбранный в настройках способ вывода; если настройку переключили, он заменяется. */
+    private void output() {
+        boolean direct = new Prefs(getContext()).videoDirect();
+        if (direct ? surface != null : texture != null) return;
+        killWorker();
+        dropGhost();
+        TextureView oldTexture = texture;
+        SurfaceView oldSurface = surface;
+        texture = null;
+        surface = null;
+        surfaceReady = false;
+        cover = null;
+        if (oldSurface != null) oldSurface.getHolder().removeCallback(this);
+        if (oldTexture != null) oldTexture.setSurfaceTextureListener(null);
+        removeAllViews();
+        View child;
+        if (direct) {
+            surface = new SurfaceView(getContext());
+            surface.getHolder().addCallback(this);
+            child = surface;
+        } else {
+            texture = new TextureView(getContext());
+            texture.setSurfaceTextureListener(this);
+            child = texture;
+            applyLook();
+        }
+        child.setFocusable(false);
+        addView(child, new LayoutParams(-1, -1, Gravity.CENTER));
+        if (direct) {
+            cover = new ImageView(getContext());
+            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            cover.setFocusable(false);
+            addView(cover, new LayoutParams(-1, -1));
+            loadCover();
+        }
+        fit();
+    }
+
+    private static final java.util.HashMap<String, Bitmap> posters = new java.util.HashMap<>();
+
+    private static String posterKey(File f) { return f.getAbsolutePath() + ":" + f.lastModified() + ":" + f.length(); }
+
+    /** Первый кадр файла или null; читается долго — не из главного потока (кроме уже прочитанных). */
+    static Bitmap poster(File f) {
+        String key = posterKey(f);
+        synchronized (posters) {
+            Bitmap b = posters.get(key);
+            if (b != null) return b;
+        }
+        Bitmap b = null;
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        try {
+            r.setDataSource(f.getAbsolutePath());
+            b = r.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            if (b != null && b.getWidth() > 1280)
+                b = Bitmap.createScaledBitmap(b, 1280, Math.max(1, b.getHeight() * 1280 / b.getWidth()), true);
+        } catch (Throwable ignored) {
+        } finally {
+            try { r.release(); } catch (Throwable ignored) {}
+        }
+        if (b != null) synchronized (posters) {
+            if (posters.size() >= 2) posters.clear();      // нужны только фон и заставка
+            posters.put(key, b);
+        }
+        return b;
+    }
+
+    private void loadCover() {
+        final File f = file;
+        if (cover == null || f == null) return;
+        Bitmap known;
+        synchronized (posters) { known = posters.get(posterKey(f)); }
+        cover.setImageBitmap(known);
+        if (known != null) return;
+        new Thread(() -> {
+            final Bitmap b = poster(f);
+            post(() -> { if (cover != null && f.equals(file)) cover.setImageBitmap(b); });
+        }).start();
+    }
+
+    private void showCover() {
+        if (cover == null) return;
+        cover.animate().cancel();
+        cover.setAlpha(1f);
+        cover.setVisibility(VISIBLE);
+    }
+
+    private boolean ready() { return surface != null ? surfaceReady : texture != null && texture.isAvailable(); }
+
+    void setLook(android.graphics.Paint p) {
+        look = p;
+        applyLook();
+    }
+
+    private void applyLook() {
+        if (texture == null) return;
+        if (look == null) texture.setLayerType(LAYER_TYPE_NONE, null);
+        else texture.setLayerType(LAYER_TYPE_HARDWARE, look);
     }
 
     public void setSource(File f) {
+        output();
         if (file != null && f != null && file.equals(f) && file.lastModified() == lastMod) return;
         boolean was = worker != null;
         killWorker();
         file = f;
         lastMod = f == null ? 0 : f.lastModified();
         vw = vh = 0;
+        if (cover != null) { showCover(); loadCover(); }
         if (was && wantPlay) startWorker();
     }
 
     private long lastMod;
 
+    private android.widget.ImageView ghost;
+    private Runnable ghostGiveUp;
+
+    /**
+     * Смена ролика без резкого скачка: последний кадр прежнего видео остаётся поверх и плавно растворяется,
+     * как только новое показало первый кадр. При выключенных анимациях — сразу.
+     */
+    public void swapTo(File f) {
+        if (file != null && f != null && file.equals(f) && file.lastModified() == lastMod) return;
+        android.view.ViewGroup parent = getParent() instanceof android.view.ViewGroup ? (android.view.ViewGroup) getParent() : null;
+        Bitmap snap = null;
+        if (UI.anim != Prefs.ANIM_NONE && parent != null && worker != null && !paused && isShown() && texture != null && texture.isAvailable() && getWidth() > 0 && getHeight() > 0) {
+            try { snap = texture.getBitmap(getWidth() / 2, getHeight() / 2); } catch (Throwable ignored) {}
+        }
+        dropGhost();
+        setSource(f);
+        if (snap == null) return;
+        final android.widget.ImageView g = new android.widget.ImageView(getContext());
+        g.setImageBitmap(snap);
+        g.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        g.setFocusable(false);
+        parent.addView(g, parent.indexOfChild(this) + 1, new android.view.ViewGroup.LayoutParams(-1, -1));
+        ghost = g;
+        firstFrame = () -> fadeGhost(g);
+        ghostGiveUp = () -> fadeGhost(g);
+        postDelayed(ghostGiveUp, 4000);        // новое видео не запустилось — кадр всё равно уходит
+    }
+
+    private void fadeGhost(final android.widget.ImageView g) {
+        if (g != ghost) return;
+        removeCallbacks(ghostGiveUp);
+        g.animate().alpha(0f).setDuration(1500).withEndAction(() -> { if (g == ghost) dropGhost(); }).start();
+    }
+
+    private void dropGhost() {
+        android.widget.ImageView g = ghost;
+        ghost = null;
+        if (ghostGiveUp != null) removeCallbacks(ghostGiveUp);
+        if (g == null) return;
+        g.animate().cancel();
+        if (g.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) g.getParent()).removeView(g);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        dropGhost();
+        super.onDetachedFromWindow();
+    }
+
     public void play() {
+        output();
         wantPlay = true;
         paused = false;
         fails = 0;
         removeCallbacks(retry);
         if (worker != null && worker.isAlive()) worker.paused = false;     // если декодер забрали во время паузы, поток это заметит и сообщит
-        else if (isAvailable()) startWorker();
+        else if (ready()) startWorker();
     }
 
     /** Кадр с идущего видео в уменьшенном размере или null, если видео сейчас не показывается. */
     public Bitmap still(int w, int h) {
         Worker wk = worker;
-        if (wk == null || wk.paused || !isAvailable()) return null;
-        return getBitmap(w, h);
+        if (wk == null || wk.paused || texture == null || !texture.isAvailable()) return null;
+        return texture.getBitmap(w, h);
     }
 
     /** Пауза без освобождения декодера. */
@@ -74,6 +246,7 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
     }
 
     public void stop() {
+        dropGhost();
         wantPlay = false;
         removeCallbacks(retry);
         killWorker();
@@ -91,9 +264,13 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
 
     private void startWorker() {
         killWorker();
-        SurfaceTexture st = getSurfaceTexture();
-        if (file == null || !file.exists() || st == null) return;
-        worker = new Worker(file, new Surface(st));
+        if (file == null || !file.exists() || !ready()) return;
+        if (surface != null) worker = new Worker(file, surface.getHolder().getSurface(), false);
+        else {
+            SurfaceTexture st = texture.getSurfaceTexture();
+            if (st == null) return;
+            worker = new Worker(file, new Surface(st), true);
+        }
         worker.start();
     }
 
@@ -111,9 +288,24 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0 || vw == 0 || vh == 0) return;
         float va = w / (float) h, ra = vw / (float) vh;
-        Matrix m = new Matrix();
-        m.setScale(Math.max(1f, ra / va), Math.max(1f, va / ra), w / 2f, h / 2f);
-        setTransform(m);
+        float sx = Math.max(1f, ra / va), sy = Math.max(1f, va / ra);
+        if (texture != null) {
+            Matrix m = new Matrix();
+            m.setScale(sx, sy, w / 2f, h / 2f);
+            texture.setTransform(m);
+        } else if (surface != null) {      // обрезка по центру: сам вид больше экрана
+            final SurfaceView v = surface;
+            final int cw = Math.round(w * sx), ch = Math.round(h * sy);
+            post(new Runnable() {
+                @Override public void run() {
+                    ViewGroup.LayoutParams lp = v.getLayoutParams();
+                    if (lp.width == cw && lp.height == ch) return;
+                    lp.width = cw;
+                    lp.height = ch;
+                    v.setLayoutParams(lp);
+                }
+            });
+        }
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
@@ -124,7 +316,27 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
     @Override public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) { if (wantPlay) startWorker(); }
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) { fit(); }
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { killWorker(); return true; }
-    @Override public void onSurfaceTextureUpdated(SurfaceTexture st) {
+    @Override public void onSurfaceTextureUpdated(SurfaceTexture st) { shown(); }
+
+    @Override public void surfaceCreated(SurfaceHolder holder) {
+        if (surface == null || holder != surface.getHolder()) return;
+        surfaceReady = true;
+        if (wantPlay) startWorker();
+    }
+
+    @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {}
+
+    @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        if (surface == null || holder != surface.getHolder()) return;
+        surfaceReady = false;
+        killWorker();
+        showCover();        // при следующем появлении поверхности кадр уже на месте
+    }
+
+    private void shown() {
+        final ImageView c = cover;
+        if (c != null && c.getVisibility() == VISIBLE)     // кадр видео доходит до экрана чуть позже уведомления
+            c.animate().alpha(0f).setStartDelay(120).setDuration(200).withEndAction(() -> c.setVisibility(GONE));
         Runnable r = firstFrame;
         firstFrame = null;
         if (r != null) r.run();
@@ -136,9 +348,10 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
         volatile boolean running = true, paused;
         volatile int frames;        // сколько кадров показано
         private final File f;
-        private final Surface surface;
+        private final Surface target;
+        private final boolean own;          // поверхность создана нами и нами же освобождается
 
-        Worker(File f, Surface s) { super("VideoBg"); this.f = f; this.surface = s; setPriority(Thread.NORM_PRIORITY + 1); }
+        Worker(File f, Surface s, boolean own) { super("VideoBg"); this.f = f; this.target = s; this.own = own; setPriority(Thread.NORM_PRIORITY + 1); }
 
         @Override public void run() {
             MediaExtractor ex = new MediaExtractor();
@@ -160,7 +373,7 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
                 post(new Runnable() { @Override public void run() { vw = sw ? h : w; vh = sw ? w : h; fit(); } });
 
                 codec = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME));
-                codec.configure(fmt, surface, null, 0);
+                codec.configure(fmt, target, null, 0);
                 codec.start();
 
                 long frameUs = 33333;
@@ -169,7 +382,9 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
                 }
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
                 long offsetUs = 0, maxPts = 0, baseNs = -1;
-                boolean wasPaused = false;
+                boolean wasPaused = false, ended = false;
+                int fed = 0;                        // сколько кадров отдано декодеру в этом проходе по файлу
+                long lastOut = System.nanoTime();
 
                 while (running) {
                     if (paused) {
@@ -177,31 +392,37 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
                         try { Thread.sleep(40); } catch (InterruptedException e) { if (!running) break; }
                         continue;
                     }
-                    if (wasPaused) { baseNs = -1; wasPaused = false; }
+                    if (wasPaused) { baseNs = -1; wasPaused = false; lastOut = System.nanoTime(); }
 
-                    // вход: по кругу, без сброса декодера
-                    int in = codec.dequeueInputBuffer(0);
-                    if (in >= 0) {
+                    // вход: заполняются все свободные буферы, чтобы у декодера всегда был запас кадров; в конце файла - метка конца потока.
+                    // По одному буферу за кадр тяжёлое видео (10-15 Мбит/с) на слабом декодере не успевало.
+                    while (!ended) {
+                        int in = codec.dequeueInputBuffer(0);
+                        if (in < 0) break;
                         ByteBuffer buf = codec.getInputBuffer(in);
                         int size = ex.readSampleData(buf, 0);
-                        if (size < 0) {
-                            offsetUs = maxPts + frameUs;
-                            maxPts = 0;
-                            ex.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
-                            size = ex.readSampleData(buf, 0);
-                        }
                         if (size >= 0) {
                             long pts = ex.getSampleTime() + offsetUs;
                             codec.queueInputBuffer(in, 0, size, pts, 0);
                             if (pts > maxPts) maxPts = pts;
                             ex.advance();
+                            fed++;
                         } else {
-                            codec.queueInputBuffer(in, 0, 0, 0, 0);
+                            if (fed == 0) return;       // в файле нет ни одного кадра
+                            codec.queueInputBuffer(in, 0, 0, maxPts + frameUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            ended = true;
                         }
                     }
 
                     // выход: показываем кадр строго по времени
                     int out = codec.dequeueOutputBuffer(info, 5000);
+                    long quiet = System.nanoTime() - lastOut;
+                    boolean loop = ended && quiet > 500_000_000L;       // метка конца так и не вышла
+                    if (out < 0 && !ended && quiet > 4_000_000_000L) throw new IllegalStateException("декодер замолчал");   // пересоздастся
+                    if (out >= 0 && (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        loop = true;
+                        if (info.size == 0) { codec.releaseOutputBuffer(out, false); out = -1; }
+                    }
                     if (out >= 0) {
                         long now = System.nanoTime();
                         if (baseNs < 0) baseNs = now - info.presentationTimeUs * 1000L;
@@ -214,6 +435,21 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
                         }
                         codec.releaseOutputBuffer(out, true);
                         frames++;
+                        // у прямого вывода нет уведомления о показанном кадре
+                        if (!own && frames == 1) post(new Runnable() { @Override public void run() { if (worker == Worker.this) shown(); } });
+                        lastOut = System.nanoTime();
+                    }
+
+                    // Конец прохода: декодер сбрасывается и начинает файл как новый. Раньше его только перематывали без сброса,
+                    // и на части телевизоров через несколько кругов картинка заедала на первых кадрах или рассыпалась.
+                    // На экране всё это время остаётся последний кадр.
+                    if (loop) {
+                        codec.flush();
+                        ex.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+                        offsetUs = maxPts + frameUs;
+                        ended = false;
+                        fed = 0;
+                        lastOut = System.nanoTime();
                     }
                 }
             } catch (Throwable t) {
@@ -223,7 +459,7 @@ public class VideoBg extends TextureView implements TextureView.SurfaceTextureLi
                 try { if (codec != null) codec.stop(); } catch (Throwable ignored) {}
                 try { if (codec != null) codec.release(); } catch (Throwable ignored) {}
                 try { ex.release(); } catch (Throwable ignored) {}
-                try { surface.release(); } catch (Throwable ignored) {}
+                if (own) try { target.release(); } catch (Throwable ignored) {}
                 if (running) post(new Runnable() { @Override public void run() { workerDied(Worker.this); } });
             }
         }

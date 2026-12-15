@@ -70,7 +70,7 @@ public class BgView extends View {
         Context c = getContext();
         LightWall.sync(c);
         Prefs pr = new Prefs(c);
-        int md = pr.bgMode();
+        int md = pr.bgShown();
         if (md == 1 && !Bg.has(c)) md = Prefs.BG_SOLID;
         if (md == 2 && !Bg.hasVideo(c)) md = Prefs.BG_SOLID;
         String sg = md + ":" + color + ":" + Bg.sig(c);
@@ -243,7 +243,11 @@ public class BgView extends View {
     private int stillDim() { return picture(mode) ? dimAlpha() : 0; }
 
     /** Насыщенность из настроек; для сплошного цвета не применяется. */
-    private int sat() { return !picture(mode) ? 100 : new Prefs(getContext()).bgSat(); }
+    private int sat() {
+        if (!picture(mode)) return 100;
+        Prefs p = new Prefs(getContext());
+        return mode == 2 && p.videoDirect() ? 100 : p.bgSat();      // при прямом выводе видео не перекрашивается — и подложка меню тоже
+    }
 
     private int satCache = -1;
     private android.graphics.ColorMatrixColorFilter satFilter;
@@ -275,8 +279,9 @@ public class BgView extends View {
         build();
         if (main && live != null) {            // живое видео лежит под этим слоем: насыщенность задаём слою самого видео
             android.graphics.ColorMatrixColorFilter f = mode == 2 ? satFilter() : null;
-            if (f == null) live.setLayerType(LAYER_TYPE_NONE, null);
-            else { Paint lp = new Paint(); lp.setColorFilter(f); live.setLayerType(LAYER_TYPE_HARDWARE, lp); }
+            Paint lp = null;
+            if (f != null) { lp = new Paint(); lp.setColorFilter(f); }
+            live.setLook(lp);
         }
         prepareStill();
         invalidateTree(getRootView());

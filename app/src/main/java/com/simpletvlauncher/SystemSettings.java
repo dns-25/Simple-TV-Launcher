@@ -21,12 +21,18 @@ final class SystemSettings {
                     .putExtra("unlocked", false);
             if (c.startService(xgimi) != null) return;
         } catch (RuntimeException ignored) {}
+        // Телевизоры Xiaomi с китайской прошивкой (HyperOS): стандартный вызов там не открывается, а нужны именно настройки
+        // Android (com.android.tv.settings), а не фирменные Xiaomi; их экран остаётся запасным вариантом в самом конце.
+        boolean xiaomi = false;
+        try { c.getPackageManager().getPackageInfo("com.xiaomi.mitv.settings", 0); xiaomi = true; }
+        catch (Exception ignored) {}
+        Intent androidTv = new Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.MainSettings");
         Intent[] screens = {
-                new Intent("com.xiaomi.mitv.settings.SETTINGS")      // телевизоры Xiaomi с китайской прошивкой (HyperOS)
-                        .setClassName("com.xiaomi.mitv.settings", "com.xiaomi.mitv.settings.entry.MainActivity"),
-                new Intent(Settings.ACTION_SETTINGS),
-                new Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.MainSettings"),
-                new Intent().setClassName("com.android.settings", "com.android.settings.Settings")
+                xiaomi ? androidTv : new Intent(Settings.ACTION_SETTINGS),
+                xiaomi ? new Intent(Settings.ACTION_SETTINGS) : androidTv,
+                new Intent().setClassName("com.android.settings", "com.android.settings.Settings"),
+                new Intent("com.xiaomi.mitv.settings.SETTINGS")
+                        .setClassName("com.xiaomi.mitv.settings", "com.xiaomi.mitv.settings.entry.MainActivity")
         };
         for (Intent i : screens) {
             try {

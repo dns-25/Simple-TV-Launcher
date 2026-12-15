@@ -53,6 +53,8 @@ public class MainActivity extends Activity {
     private BgView bg;
     private VideoBg video;
     private Saver saver;
+    static final String EXTRA_SAVER_NOW = "saver_now";      // см. SaverNowActivity: показать заставку сразу
+    private boolean saverNow;
     private HighlightView hlTop, hlGrid, hlTopR, hlGridR;     // под плитками (таблетка, тень) и поверх (кольцо)
     private LiquidGlass liquid;                 // стекло анимаций tvOS
     private boolean liquidOn;
@@ -270,6 +272,7 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {}
         }
         prefs = new Prefs(this);
+        saverNow = getIntent().getBooleanExtra(EXTRA_SAVER_NOW, false);
         L.init(this);
         langV = L.version;
         fsBuilt = UI.fs;
@@ -303,7 +306,11 @@ public class MainActivity extends Activity {
         root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
         saver = new Saver(this, root, new Saver.Host() {
             @Override public void starting() { liquid.hold(true); }      // стеклянная пластина лежит поверх окна и перекрыла бы заставку
-            @Override public void covered() { MainActivity.this.video.stop(); }
+            @Override public void covered() {
+                MainActivity.this.video.stop();
+                // поверхность прямого вывода лежит под окном и иначе просвечивала бы сквозь видео заставки
+                if (MainActivity.this.video.direct()) MainActivity.this.video.setVisibility(View.GONE);
+            }
             @Override public void restore() { liquid.hold(false); applyBackground(); }
             @Override public boolean blocked() { return saverBlocked(); }
             @Override public void hold() { MainActivity.this.video.pause(); }
@@ -348,6 +355,9 @@ public class MainActivity extends Activity {
                 HighlightView wanted = ((GlassView) focus).solidFocus ? (grid ? hlGrid : hlTop) : (grid ? hlGridR : hlTopR);
                 if (wanted.getVisibility() != View.VISIBLE || framed != focus) moveHighlight(focus);
             }
+            // Нажали мышью или пальцем: система снимает выделение со всех кнопок, а рамка и белая таблетка оставались на месте —
+            // кнопка выглядела белой с белым текстом или «залипшей» нажатой. Без выделения подсветки быть не должно.
+            if (focus == null) for (HighlightView hv : hls()) if (hv.getVisibility() == View.VISIBLE) hv.hide();
             return true;
         });
         liquid = LiquidGlass.watch(getWindow());
@@ -438,8 +448,16 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    // После «Домой» человек повёл выбор стрелками: запоздавшее повторное «Домой» (служба и система шлют его с разницей до пары секунд)
+    // не должно возвращать выбор обратно на плитку приложения
+    private long homeAt = -10000;
+    private boolean movedSinceHome;
+
+    private boolean lateHomeEcho(long now) { return movedSinceHome && now - homeAt < 2500; }
+
     private void homeAtOnce() {
         long now = android.os.SystemClock.elapsedRealtime();
+        if (lateHomeEcho(now)) return;
         // о том же нажатии уже сообщили (служба и система) или Intent успел раньше
         if (now - earlyHome < 300 || now - lastHome < 1000) return;
         earlyHome = now;
@@ -483,6 +501,9 @@ public class MainActivity extends Activity {
         if (L.version != langV || screenChanged() || fsBuilt != UI.fs || tkBuilt != prefs.titleK() || shapeBuilt != prefs.tileShape() || ck != prefs.clockK()) { recreate(); return; }      // сменили язык, размер шрифта, форму плиток или разрешение — экран строится заново
         resumed = true;
         onScreen = this;
+        // приёмник заряда Bluetooth живёт только при включённом значке Bluetooth (и выданном разрешении); у тех, кто значок скрыл, его нет
+        BluetoothBattery.sync(this, prefs.showBluetoothBtn()
+                && (android.os.Build.VERSION.SDK_INT < 31 || checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == android.content.pm.PackageManager.PERMISSION_GRANTED));
         if (saver != null && hasWindowFocus()) saver.arm();
         h.removeCallbacks(forgetReturn);        // стол снова на экране: запомненное приложение скоро забывается
         if (returnPkg != null) h.postDelayed(forgetReturn, FORGET_MS);
@@ -497,7 +518,7 @@ public class MainActivity extends Activity {
         // Системное подтверждение сопряжения/разрешения закрылось над нашим меню.
         // Фон и сетка уже готовы: не перезагружаем их и не сбрасываем подсветку.
         if (bluetooth != null && bluetooth.panelShown()) {
-            if (prefs.bgMode() == 2) video.play();
+            if (prefs.bgShown() == 2) video.play();
             h.removeCallbacks(tick); h.post(tick);
             bluetooth.resumePanel(); updateBluetooth();
             startNetPoll(); registerNet(); scheduleWallpaper();
@@ -533,7 +554,7 @@ public class MainActivity extends Activity {
 
     private void scheduleWallpaper() {
         h.removeCallbacks(wpTick);
-        if (!resumed || !prefs.wpActive()) return;
+        if (!resumed || !prefs.wpActive() || prefs.bgHeld()) return;   // ждём выбора видео: фон не трогаем
         long every = prefs.wpIntervalMs();
         long left = prefs.wpLast() + every - System.currentTimeMillis();
         if (left <= 0 || left > every) rotateWallpaper();     // срок вышел (или часы переведены назад)
@@ -614,6 +635,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (i.getBooleanExtra(EXTRA_SAVER_NOW, false)) {      // просьба показать заставку (SaverNowActivity), а не нажатие «Домой»
+            saverNow = true;
+            if (root != null && saver != null && resumed && hasWindowFocus()) { saverNow = false; saver.show(); }
+            return;         // иначе заставка покажется, как только рабочий стол окажется на экране (onWindowFocusChanged)
+        }
         // перезапуск «как домашний экран» (см. onCreate) прошивка вернула в этот же, уже закрываемый экран: открываем новый напрямую
         if (root == null) {
             startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
@@ -625,12 +651,15 @@ public class MainActivity extends Activity {
         // это нажатие уже отработано на месте (см. homeAtOnce): Intent только догоняет его
         if (now - earlyHome < 2000) return;
         if (now - lastHome < 1000) return;
+        if (lateHomeEcho(now)) return;
         lastHome = now;
         homePressed();
     }
 
     private void homePressed() {
         if (saver.hide(true)) { saver.arm(); return; }      // «Домой» только убирает заставку
+        homeAt = android.os.SystemClock.elapsedRealtime();
+        movedSinceHome = false;
         // нажатие Home: закрыть всё лишнее и вернуться на плитку приложения, из которого вышли; на самом столе — к первой
         if (bluetooth != null) bluetooth.closePanel();
         if (dialog != null && dialog.isShowing()) dialog.dismiss();
@@ -1280,7 +1309,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------ настройки / данные
     private String sigOf() {
         return prefs.hidden().toString() + prefs.order() + prefs.solid() + prefs.hideCity() + prefs.showDate() + prefs.showLunar()
-                + prefs.cols() + prefs.bgMode() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showBluetoothBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
+                + prefs.cols() + prefs.bgShown() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showBluetoothBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
                 + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.anim() + prefs.lightMode() + prefs.showAppsBtn() + prefs.buttonOrder(true) + prefs.buttonOrder(false);
     }
 
@@ -1413,14 +1442,14 @@ public class MainActivity extends Activity {
     /** Режим фона: 1 картинка, 2 видео, 3 сплошной цвет. Без файла — сплошной цвет. */
     private void applyBackground() {
         if (saver.covering != null) return;      // под заставкой фоновое видео не запускается
-        int mode = prefs.bgMode();
+        int mode = prefs.bgShown();
         if (mode == 1 && !Bg.has(this)) mode = Prefs.BG_SOLID;
         if (mode == 2 && !Bg.hasVideo(this)) mode = Prefs.BG_SOLID;
         bg.setMode(mode);
         bg.setAccent(prefs.bgColor());
         if (mode == 2) {
             video.setVisibility(View.VISIBLE);
-            video.setSource(Bg.videoFile(this));
+            video.swapTo(Bg.videoFile(this));       // при автосмене прежнее видео плавно растворяется в новое
             if (resumed) video.play();
         } else {
             video.stop();
@@ -1528,7 +1557,7 @@ public class MainActivity extends Activity {
     private void appMenu(final AppTile t) {
         if (kidBlocked()) return;
         String[] items = {L.t("Открыть"), L.t("Переместить"), L.t("Скрыть"), L.t("Удалить"), L.t("О приложении")};
-        show(GlassDialog.menu(this, t.item.label, items, i -> {
+        showOver(GlassDialog.menu(this, t.item.label, items, i -> {
             switch (i) {
                 case 0: launch(t.item); break;
                 case 1: startMove(t); break;
@@ -1546,9 +1575,30 @@ public class MainActivity extends Activity {
                     deleteAt = System.currentTimeMillis();
                     UI.start(this, new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + t.item.pkg)));
                     break;
-                case 4: UI.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + t.item.pkg))); break;
+                case 4:
+                    returnPkg = t.item.pkg;         // «Домой» из окна «О приложении» возвращает на эту же плитку, а не на первую
+                    earlyHome = -10000;
+                    UI.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + t.item.pkg)));
+                    break;
             }
-        }));
+        }), prefs.showAppVersion() ? versionOf(t.item.pkg) : null);
+    }
+
+    private String versionOf(String pkg) {
+        try {
+            String v = getPackageManager().getPackageInfo(pkg, 0).versionName;
+            return v == null ? null : v.length() > 24 ? v.substring(0, 23) + "…" : v;
+        } catch (Exception e) { return null; }
+    }
+
+    /**
+     * Меню плитки и значка рисуется в окне самого рабочего стола, а не отдельным системным окном:
+     * на части телевизоров (Artel, Android 9) отдельное окно не появлялось, и экран выглядел зависшим.
+     */
+    private void showOver(GlassDialog d, String note) {
+        d.setTitleNote(note);
+        dialog = d;
+        d.showDimmed(this);
     }
 
     // ------------------------------------------------------------ перемещение приложений
@@ -1578,12 +1628,12 @@ public class MainActivity extends Activity {
         String[] items = g == btnLauncher ? new String[]{L.t("Переместить")} : provider ? new String[]{L.t("Переместить"), L.t("Скрыть"),
                 L.t(g == btnVpn ? "Сменить VPN-клиент" : "Сменить провайдера поиска")}
                 : new String[]{L.t("Переместить"), L.t("Скрыть")};
-        show(GlassDialog.menu(this, g.title, items, i -> {
+        showOver(GlassDialog.menu(this, g.title, items, i -> {
             if (i == 0) startButtonMove(g);
             else if (i == 1) hideButton(g);
             else if (g == btnVpn) pickVpnClient(false);
             else onSearchClick(true);
-        }));
+        }), null);
     }
 
     private void hideButton(GlassView g) {
@@ -1666,8 +1716,10 @@ public class MainActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if (!hasFocus) cancelOk();
         if (saver == null) return;
-        if (hasFocus && resumed) saver.arm();
-        else saver.stop();
+        if (hasFocus && resumed) {
+            saver.arm();
+            if (saverNow) { saverNow = false; saver.show(); }
+        } else saver.stop();
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
@@ -1696,6 +1748,10 @@ public class MainActivity extends Activity {
             }
             return super.dispatchKeyEvent(e);
         }
+        if (dialog instanceof GlassDialog && ((GlassDialog) dialog).inline() && e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (e.getAction() == KeyEvent.ACTION_UP) dialog.dismiss();
+            return true;
+        }
         Wake.cancelHomeReturn();     // взяли пульт — сами решают, что на экране. Любое событие: первое нажатие после загрузки может прийти только отпусканием
         int code = e.getKeyCode();      // пока экран пуст, стрелки и ОК ни на что не действуют
         if (e.getAction() == KeyEvent.ACTION_UP && code == moveExitKey) { moveExitKey = 0; swallowUp = false; cancelOk(); return true; }
@@ -1703,7 +1759,9 @@ public class MainActivity extends Activity {
         if (!ready && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_LEFT
                 || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) return true;
         if (e.getAction() == KeyEvent.ACTION_DOWN) userMoved = true;
-        int dk = e.getKeyCode();     // выбор повели стрелками — следующее «Домой» снова вернёт на первую плитку
+        int dk = e.getKeyCode();
+        if (e.getAction() == KeyEvent.ACTION_DOWN && dk >= KeyEvent.KEYCODE_DPAD_UP && dk <= KeyEvent.KEYCODE_DPAD_RIGHT) movedSinceHome = true;
+        // выбор повели стрелками — следующее «Домой» снова вернёт на первую плитку
         if (resumed && e.getAction() == KeyEvent.ACTION_DOWN && dk >= KeyEvent.KEYCODE_DPAD_UP && dk <= KeyEvent.KEYCODE_DPAD_RIGHT) returnPkg = null;
         trackUnlockKeys(e);
         // Свой разбор «короткое / долгое нажатие ОК» на плитках: не зависит от того, как пульт шлёт повтор клавиши

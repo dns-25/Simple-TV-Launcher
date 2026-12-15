@@ -50,8 +50,8 @@ android {
         applicationId = "com.simpletvlauncher"
         minSdk = 21
         targetSdk = 34
-        versionCode = 33
-        versionName = "2.0"
+        versionCode = 56
+        versionName = "2.0.3"
     }
 
     signingConfigs {

@@ -214,6 +214,8 @@ public class SettingsActivity extends ScreenActivity {
         row(L.t("Поднять сразу несколько приложений вверх списка (в меню «Все приложения»)"), () -> String.valueOf(prefs.favs().size()), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("fav", true)));
         toggle(L.t("Открывать приложения сразу вместо отображения контекстного меню (в меню «Все приложения»)"), prefs::oneTap, prefs::setOneTap);
         divider();
+        toggle(L.t("Показывать версию приложения напротив названия (в контекстном меню)"), prefs::showAppVersion, prefs::setShowAppVersion);
+        divider();
         row(L.t("Показать все скрытые приложения"), () -> prefs.hidden().size() + L.t(" скрыто"), this::askShowAll);
         row(L.t("Сбросить порядок плиток (по алфавиту)"), () -> "", this::askResetOrder);
     }
@@ -292,13 +294,27 @@ public class SettingsActivity extends ScreenActivity {
             slider(L.t("Насыщенность"), 0, 100, 10, prefs::bgSat, prefs::setBgSat, " %");
             slider(L.t("Размытие"), 0, 100, 10, prefs::bgBlur, prefs::setBgBlur, " %");
         } else {
-            row(L.t("Выбрать видеофайл (mp4)"), () -> Bg.hasVideo(this) ? L.t("задан") : L.t("не задан"), () ->
+            row(L.t("Выбрать видеофайл (mp4)"), () -> Bg.hasVideo(this) && !prefs.bgHeld() ? L.t("задан") : L.t("не задан"), () ->
                     startActivity(new Intent(this, BgPickerActivity.class).putExtra("video", true)));
+            directRow();
+            wpRows();
             divider();
             slider(L.t("Затемнение"), 0, 100, 10, prefs::bgDim, prefs::setBgDim, " %");
             vignetteSlider(false);
-            slider(L.t("Насыщенность"), 0, 100, 10, prefs::bgSat, prefs::setBgSat, " %");
+            if (!prefs.videoDirect())       // при прямом выводе видео не перекрашивается
+                slider(L.t("Насыщенность"), 0, 100, 10, prefs::bgSat, prefs::setBgSat, " %");
         }
+    }
+
+    private GlassView directView;
+
+    private void directRow() {
+        directView = row(L.t("Использовать прямой вывод видео (если ломается фон)"), () -> L.t(prefs.videoDirect() ? "Вкл" : "Выкл"), () -> {
+            prefs.setVideoDirect(!prefs.videoDirect());
+            bgView.syncLook();
+            build();
+            directView.requestFocus();
+        });
     }
 
     private GlassView saverRow, saverOnRow, offOnRow, saverTimeRow, offTimeRow;
@@ -359,7 +375,8 @@ public class SettingsActivity extends ScreenActivity {
             else GlassDialog.menu(this, L.t("Выбрать изображение"), sources(), i ->
                     startActivity(i == 0 ? pick : new Intent(this, WallhavenActivity.class).putExtra("saver", true))).show();
         });
-        if (!video) wpRows();
+        if (video && prefs.bgMode() != 2) directRow();      // фон не видео: настройка нужна заставке
+        wpRows();
         divider();
         offRows();
     }
@@ -386,13 +403,14 @@ public class SettingsActivity extends ScreenActivity {
 
     /** Строки автосмены обоев — одни и те же в «Дизайне» и в «Заставке». */
     private void wpRows() {
-        wpRow = row(L.t("Автосмена обоев"), this::wpLabel, this::askWpSource);
-        wpShown = wpState();
         final Prefs w = wp();
+        final boolean video = w.videoType();
+        wpRow = row(L.t(video ? "Автосмена видео" : "Автосмена обоев"), this::wpLabel, this::askWpSource);
+        wpShown = wpState();
         if (!w.wpActive()) return;
-        row(L.t("Интервал смены обоев"), () -> IntervalPicker.format(w.wpSec()), this::askWpInterval);
+        row(L.t(video ? "Интервал смены видео" : "Интервал смены обоев"), () -> IntervalPicker.format(w.wpSec()), this::askWpInterval);
         final boolean desktop = page != P_SAVER;     // листать и откладывать картинки заставки незачем
-        if (desktop) row(L.t("Следующее изображение"), () -> "", this::nextWallpaper);
+        if (desktop) row(L.t(video ? "Следующее видео" : "Следующее изображение"), () -> "", this::nextWallpaper);
         if (w.wpOnline() >= 0) {
             if (desktop) row(L.t("Оставить текущие обои"), () -> "", this::keepWallpaper);
             row(L.t("Хранить обоев от автосмены"), () -> L.t(Prefs.WH_LIMIT_NAMES[prefs.whLimit()]), () ->
@@ -781,7 +799,7 @@ public class SettingsActivity extends ScreenActivity {
         bgView.refresh(prefs.bgColor());     // например, после выбора другой картинки или видео
         bgView.syncLook();
         // включили, выключили или сменили источник автосмены — набор строк под ней другой
-        if ((page == P_BG && prefs.bgMode() == 1 || page == P_SAVER && prefs.saverOn() && prefs.saverType() == 1) && wpState() != wpShown) {
+        if ((page == P_BG && prefs.bgMode() != Prefs.BG_SOLID || page == P_SAVER && prefs.saverOn()) && wpState() != wpShown) {
             build();
             if (wpRow != null) wpRow.requestFocus();
         }
@@ -904,8 +922,11 @@ public class SettingsActivity extends ScreenActivity {
         }
         GlassDialog.menu(this, L.t("Тип заднего фона"), names, cur, k -> {
             final int i = order[k];
+            final int shown = prefs.bgShown();
             prefs.setBgMode(i);
+            prefs.setWpLast(System.currentTimeMillis());      // сменили тип фона: интервал автосмены отсчитывается заново
             if (i != 2) SoftVideo.forget(this);
+            else if (shown != 2) prefs.holdBg(shown);    // на экране ничего не меняется, пока не выбран видеофайл
             bgView.setAccent(prefs.bgColor());
             bgView.syncLook();
             build();
@@ -933,11 +954,15 @@ public class SettingsActivity extends ScreenActivity {
     private void askWpSource() {
         String[] items = sources();
         Prefs w = wp();
-        if (!w.wpBucket().isEmpty() || w.wpOnline() >= 0) items = new String[]{items[0], items[1], L.t("Выключить автосмену")};
+        final boolean video = w.videoType();
+        if (video) items = new String[]{items[0]};        // видео берутся только из папки: онлайн-каталога у них нет
+        if (!w.wpBucket().isEmpty() || w.wpOnline() >= 0) items = java.util.Arrays.copyOf(items, items.length + 1);
+        if (items.length > (video ? 1 : 2)) items[items.length - 1] = L.t("Выключить автосмену");
         int cur = w.wpOnline() >= 0 ? 1 : 0;           // откуда обои меняются сейчас
-        GlassDialog.menu(this, L.t("Автосмена обоев"), items, cur, i -> {
-            if (i == 0) startActivity(new Intent(this, BgPickerActivity.class).putExtra("folders", true).putExtra("saver", page == P_SAVER));
-            else if (i == 1) {
+        final int off = video ? 1 : 2;
+        GlassDialog.menu(this, L.t(video ? "Автосмена видео" : "Автосмена обоев"), items, cur, i -> {
+            if (i == 0) startActivity(new Intent(this, BgPickerActivity.class).putExtra("folders", true).putExtra("saver", page == P_SAVER).putExtra("video", video));
+            else if (i != off) {
                 askWpTheme();
             }
             else disableWp();
@@ -945,8 +970,9 @@ public class SettingsActivity extends ScreenActivity {
     }
 
     private void disableWp() {
+        boolean video = wp().videoType();
         wp().clearWpFolder();
-        toast(L.t("Автосмена обоев выключена"));
+        toast(L.t(video ? "Автосмена видео выключена" : "Автосмена обоев выключена"));
         rebuildWp();
     }
 
@@ -1013,7 +1039,8 @@ public class SettingsActivity extends ScreenActivity {
             final boolean ok = Bg.wpNext(this, w);
             runOnUiThread(() -> {
                 wpBusy = false;
-                toast(ok ? L.t("Обои сменены") : L.t("Не удалось сменить обои"));
+                if (ok && !w.saverScope()) prefs.setBgMode(prefs.bgMode());     // видео выбрано кнопкой «следующее»: показываем его
+                toast(ok ? L.t(w.videoType() ? "Видео сменено" : "Обои сменены") : L.t(w.videoType() ? "Не удалось сменить видео" : "Не удалось сменить обои"));
                 if (ok) bgView.refresh(prefs.bgColor());
             });
         });
@@ -1021,7 +1048,7 @@ public class SettingsActivity extends ScreenActivity {
 
     private void askWpInterval() {
         final Prefs w = wp();
-        GlassDialog.interval(this, L.t("Интервал смены обоев"), w.wpSec(), Prefs.WP_MIN_SEC, w.wpOnline() >= 0, 0, sec -> {
+        GlassDialog.interval(this, L.t(w.videoType() ? "Интервал смены видео" : "Интервал смены обоев"), w.wpSec(), w.videoType() ? Prefs.VIDEO_MIN_SEC : Prefs.WP_MIN_SEC, w.wpOnline() >= 0, 0, sec -> {
             if (sec == 0) {         // нулевой интервал — автосмена выключается, прежний интервал остаётся на следующий раз
                 disableWp();
                 return;

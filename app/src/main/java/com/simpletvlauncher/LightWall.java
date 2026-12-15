@@ -27,7 +27,7 @@ final class LightWall {
             UI.shade = m == Prefs.LIGHT_ON;
             return;
         }
-        int bg = p.bgMode();
+        int bg = p.bgShown();
         boolean picture = (bg == 1 && Bg.has(c)) || (bg == 2 && Bg.hasVideo(c));
         // элементы стоят у краёв, а виньетка от 30 % их уже затемняет
         UI.shade = picture && p.bgDim() < DIM_ENOUGH && p.vignette(false) < DIM_ENOUGH && p.wallLuma() * (100 - p.bgDim()) / 100 > BRIGHT;

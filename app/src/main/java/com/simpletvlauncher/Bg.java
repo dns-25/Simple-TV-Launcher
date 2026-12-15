@@ -128,7 +128,7 @@ public final class Bg {
     private static boolean copyVideo(Context ctx, Uri uri, File dst) {
         try {
             Context c = ctx.getApplicationContext();
-            File tmp = new File(c.getFilesDir(), "bg.tmp");
+            File tmp = new File(c.getFilesDir(), dst.getName().startsWith("sv") ? "sv.tmp" : "bg.tmp");
             try (InputStream in = c.getContentResolver().openInputStream(uri);
                  FileOutputStream out = new FileOutputStream(tmp)) {
                 if (in == null) return false;
@@ -157,6 +157,17 @@ public final class Bg {
                 : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
     }
 
+    static Uri videosUri() {
+        return android.os.Build.VERSION.SDK_INT >= 29
+                ? android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                : android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+    }
+
+    static boolean canReadVideos(Context c) {
+        String perm = android.os.Build.VERSION.SDK_INT >= 33 ? android.Manifest.permission.READ_MEDIA_VIDEO : android.Manifest.permission.READ_EXTERNAL_STORAGE;
+        return c.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
     static boolean canReadImages(Context c) {
         String perm = android.os.Build.VERSION.SDK_INT >= 33 ? android.Manifest.permission.READ_MEDIA_IMAGES : android.Manifest.permission.READ_EXTERNAL_STORAGE;
         return c.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED;
@@ -166,16 +177,16 @@ public final class Bg {
     static boolean small(int w, int h) { return w > 0 && h > 0 && (w < 1920 || h < 1080); }
 
     /** Номера картинок папки (MediaStore _ID); маленькие пропускаются, если без них остаётся из чего выбирать. */
-    private static java.util.List<Long> folderIds(Context c, String bucket) {
+    private static java.util.List<Long> folderIds(Context c, String bucket, boolean video) {
         java.util.List<Long> ids = new java.util.ArrayList<>(), big = new java.util.ArrayList<>();
-        try (android.database.Cursor q = c.getContentResolver().query(imagesUri(), new String[]{android.provider.MediaStore.MediaColumns._ID, "width", "height"},
+        try (android.database.Cursor q = c.getContentResolver().query(video ? videosUri() : imagesUri(), new String[]{android.provider.MediaStore.MediaColumns._ID, "width", "height"},
                 android.provider.MediaStore.MediaColumns.BUCKET_ID + "=?", new String[]{bucket}, android.provider.MediaStore.MediaColumns._ID)) {
             while (q != null && q.moveToNext()) {
                 ids.add(q.getLong(0));
                 if (!small(q.getInt(1), q.getInt(2))) big.add(q.getLong(0));
             }
         } catch (Throwable ignored) {}
-        return new Prefs(c).hiResOnly() && big.size() >= 2 ? big : ids;
+        return !video && new Prefs(c).hiResOnly() && big.size() >= 2 ? big : ids;
     }
 
     private static java.util.Set<Long> parseIds(String s) {
@@ -200,6 +211,11 @@ public final class Bg {
         return ok;
     }
 
+    /** Видео становится фоном или заставкой: копия во внутренней памяти, как и при ручном выборе. */
+    static boolean applyVideo(Context c, Uri u, Prefs pr) {
+        return copyVideo(c, u, pr.saverScope() ? saverFile(c, true) : videoFile(c));
+    }
+
     /**
      * Следующие обои из папки: случайная картинка, которая в этом круге ещё не показывалась. Когда показаны все —
      * круг начинается заново (последняя картинка круга сразу не повторяется). Новые картинки в папке подхватываются сами.
@@ -210,9 +226,10 @@ public final class Bg {
         if (pr.wpOnline() >= 0) return Wallhaven.rotate(c, pr);
         String bucket = pr.wpBucket();
         if (bucket.isEmpty()) return false;
+        final boolean video = pr.videoType();               // та же очередь «по кругу», только из папки с видео
         pr.setWpLast(System.currentTimeMillis());          // отсчёт заново в любом случае, чтобы при сбое не повторять попытку без конца
-        if (!canReadImages(c)) return false;
-        java.util.List<Long> ids = folderIds(c, bucket);
+        if (!(video ? canReadVideos(c) : canReadImages(c))) return false;
+        java.util.List<Long> ids = folderIds(c, bucket, video);
         if (ids.size() < 2) return false;                  // папку удалили или в ней почти ничего нет — текущие обои остаются
         java.util.Set<Long> seen = parseIds(pr.wpSeen());
         seen.retainAll(ids);                               // удалённые из папки картинки из памяти убираем
@@ -230,7 +247,8 @@ public final class Bg {
         while (!ok && !cand.isEmpty()) {
             long id = cand.remove(rnd.nextInt(cand.size()));
             seen.add(id);
-            ok = applyUri(c, android.content.ContentUris.withAppendedId(imagesUri(), id), pr);     // файл не читается — берём другой
+            Uri u = android.content.ContentUris.withAppendedId(video ? videosUri() : imagesUri(), id);
+            ok = video ? applyVideo(c, u, pr) : applyUri(c, u, pr);     // файл не читается — берём другой
             if (ok) pr.setWpCur(id);
         }
         pr.setWpSeen(joinIds(seen));

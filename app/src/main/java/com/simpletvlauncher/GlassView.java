@@ -74,7 +74,10 @@ public class GlassView extends View {
     }
 
     /** Строка без собственного рисунка в Material-режиме: фокус = сплошная светлая таблетка с тёмным текстом. */
-    private boolean pill() { return material && painter == null && !plain && !UI.tvos; }
+    private boolean pill() { return material && painter == null && !plain && !UI.tvos && !carry; }
+
+    /** Строку списка несут при перемещении: вместо белой таблетки — жёлтая обводка. */
+    boolean carry;
 
     /** Сплошная белая таблетка в фокусе; с анимациями tvOS вместо неё стекло. */
     boolean solid() { return solidFocus && !UI.tvos; }
@@ -227,6 +230,16 @@ public class GlassView extends View {
             return;
         }
         if (material) {
+            if (carry) {
+                float sw = Math.max(4f, h / 20f);
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(sw);
+                p.setColor(0xFFFFC53D);
+                rf.set(sw / 2, sw / 2, w - sw / 2, h - sw / 2);
+                c.drawRoundRect(rf, Math.max(0, radius - sw / 2), Math.max(0, radius - sw / 2), p);
+                return;
+            }
             if (UI.tvos && isFocused()) return;      // кромку даёт стекло
             if (!pill() || !isFocused()) {
                 boolean f = isFocused();
@@ -416,6 +429,9 @@ public class GlassView extends View {
     /** Строка целиком. Во второй строке погоды точка-разделитель рисуется отдельно (см. dot). */
     private void line(Canvas c, String s, float x, float y) {
         if (centerDots) {
+            // куски строки кладутся друг за другом от левого края; у выровненного вправо текста («Подключено · 100 %») левый край — это правый минус ширина
+            Paint.Align align = tp.getTextAlign();
+            if (align == Paint.Align.RIGHT) { x -= tp.measureText(s); tp.setTextAlign(Paint.Align.LEFT); }
             int start = 0;
             for (int i = 0; i < s.length(); i++) if (s.charAt(i) == DOT) {
                 c.drawText(s, start, i, x + tp.measureText(s, 0, start), y, tp);
@@ -423,6 +439,7 @@ public class GlassView extends View {
                 start = i + 1;
             }
             c.drawText(s, start, s.length(), x + tp.measureText(s, 0, start), y, tp);
+            tp.setTextAlign(align);
             return;
         }
         int d = weatherLine ? s.indexOf(DOT) : -1;
