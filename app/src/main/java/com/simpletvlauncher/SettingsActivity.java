@@ -484,7 +484,6 @@ public class SettingsActivity extends ScreenActivity {
         }
         divider();
         row(L.t("О приложении"), () -> L.t("версия ") + versionName(), this::showAbout);
-        row(L.t("Проверить наличие обновлений"), () -> "", () -> Update.check(this));
     }
 
     private void showDonate() {

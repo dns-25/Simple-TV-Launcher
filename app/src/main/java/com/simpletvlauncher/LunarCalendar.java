@@ -7,8 +7,10 @@ import java.util.Date;
 final class LunarCalendar {
     private static final double TIME_ZONE = 7.0;
     private static final double PI = Math.PI;
-    private static final String[] CAN_NAMES = {"Giáp", "Ất", "Bính", "Đinh", "Mậu", "Kỷ", "Canh", "Tân", "Nhâm", "Quý"};
-    private static final String[] CHI_NAMES = {"Tý", "Sửu", "Dần", "Mão", "Thìn", "Tỵ", "Ngọ", "Mùi", "Thân", "Dậu", "Tuất", "Hợi"};
+    private static final String[] CAN_VI = {"Giáp", "Ất", "Bính", "Đinh", "Mậu", "Kỷ", "Canh", "Tân", "Nhâm", "Quý"};
+    private static final String[] CHI_VI = {"Tý", "Sửu", "Dần", "Mão", "Thìn", "Tỵ", "Ngọ", "Mùi", "Thân", "Dậu", "Tuất", "Hợi"};
+    private static final String[] ELEMENTS = {"Дерево", "Огонь", "Земля", "Металл", "Вода"};
+    private static final String[] ZODIAC = {"Крыса", "Бык", "Тигр", "Кролик", "Дракон", "Змея", "Лошадь", "Коза", "Обезьяна", "Петух", "Собака", "Свинья"};
 
     private LunarCalendar() {}
 
@@ -16,8 +18,12 @@ final class LunarCalendar {
         Calendar solar = Calendar.getInstance();
         solar.setTime(date);
         int[] lunar = convert(solar.get(Calendar.DAY_OF_MONTH), solar.get(Calendar.MONTH) + 1, solar.get(Calendar.YEAR));
-        String yearName = CAN_NAMES[(lunar[2] + 6) % 10] + " " + CHI_NAMES[(lunar[2] + 8) % 12];
-        String leap = lunar[3] == 1 ? " (nhuận)" : "";
+        int can = (lunar[2] + 6) % 10;
+        int chi = (lunar[2] + 8) % 12;
+        String yearName = L.vi()
+                ? CAN_VI[can] + " " + CHI_VI[chi]
+                : L.t(ELEMENTS[can / 2]) + " " + L.t(ZODIAC[chi]);
+        String leap = lunar[3] == 1 ? L.t(" (доп.)") : "";
         return (lunar[0] + "/" + lunar[1] + leap + " " + L.t("Лунный календарь") + " · " + yearName).toUpperCase(L.locale());
     }
 
