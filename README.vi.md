@@ -4,7 +4,7 @@
 
 Trình khởi chạy dành cho Android TV với phong cách tvOS, giao diện kính mờ, ô ứng dụng, thời tiết và các thiết lập nhanh. Ứng dụng không dùng AndroidX.
 
-**Phiên bản mã nguồn hiện tại: 2.0.** Giao diện hỗ trợ tiếng Nga, tiếng Anh, tiếng Ukraina và tiếng Việt; có thể theo ngôn ngữ hệ thống hoặc chọn thủ công.
+**Phiên bản mã nguồn hiện tại: 2.0.4.** Giao diện hỗ trợ tiếng Nga, tiếng Anh, tiếng Ukraina và tiếng Việt; có thể theo ngôn ngữ hệ thống hoặc chọn thủ công.
 
 <img width="1920" height="1080" alt="Màn hình chính" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />
 <img width="1920" height="1080" alt="Giao diện launcher" src="https://github.com/user-attachments/assets/55f39c73-cec2-42e0-9300-83f936d00d95" />
@@ -22,7 +22,7 @@ Trình khởi chạy dành cho Android TV với phong cách tvOS, giao diện k�
 <img width="1920" height="1080" alt="Ảnh chụp 9" src="https://github.com/user-attachments/assets/ec2aaceb-6579-4fc5-a386-59ba31de55d1" />
 </details>
 
-**Tải APK tiếng Việt:** [Simple-TV-Launcher-Vietnamese.apk](Simple-TV-Launcher-Vietnamese.apk) (bản debug) · **Bản gốc:** [GitHub Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest)
+**Tải APK tiếng Việt:** [Simple-TV-Launcher-Vietnamese.apk](Simple-TV-Launcher-Vietnamese.apk) (bản release) · **Bản gốc:** [GitHub Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest)
 
 ## Tính năng
 
