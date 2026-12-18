@@ -22,10 +22,8 @@
 
 **Скачать:** [последняя версия в Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Обсуждение:** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [Установка](#установка) · [Известные проблемы](#известные-проблемы)
 
-## Возможности
-
 <details>
-<summary>Показать</summary>
+<summary><b>Возможности</b></summary>
 
 **Бесплатный, лёгкий и быстрый.** Без каналов, рекомендаций, лишних сервисов и рекламы.
 
@@ -77,10 +75,8 @@
 
 </details>
 
-## Установка
-
 <details>
-<summary>Показать</summary>
+<summary><b>Установка</b></summary>
 
 Удобнее всего ставить лаунчер прямо со смартфона через ADB — приложением **[atvTools](https://4pda.to/forum/index.php?showtopic=1116078)** или **[FastInstaller](https://4pda.to/forum/index.php?showtopic=1118973)**. Компьютер, флешка и root не нужны.
 
@@ -148,10 +144,8 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 
 </details>
 
-## Известные проблемы
-
 <details>
-<summary>Показать</summary>
+<summary><b>Известные проблемы</b></summary>
 
 ### 1. Задержки и «залипание» кнопок пульта
 На некоторых устройствах после выдачи доступа к спецвозможностям и включения обработчика кнопки «Домой» появляются задержки и «залипание» кнопок пульта во всех приложениях. Проблема не конкретно в Simple TV Launcher, а в особенностях работы Android TV. Чтобы кнопка «Домой» вела в наш лаунчер, службе нужно перехватывать нажатия клавиш буквально во всех приложениях. Из-за этого даже на мощных устройствах могут возникать затыки (у автора проявились на телевизоре Philips 50PUS8506/60).
@@ -199,19 +193,15 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 
 </details>
 
-## Обои
-
 <details>
-<summary>Показать</summary>
+<summary><b>Обои</b></summary>
 
 Подборка обоев для главного экрана: [Google Диск](https://drive.google.com/file/d/1ou_BwechTGbiR9tA5E9WUOuZsPeq6Zew/). Цвет и фактура обоев влияют на внешний вид всего лаунчера, так что попробуйте сочетать их с размытием, затемнением и насыщенностью. Видеофоны можно взять, например, [здесь](https://ihaqdonate.com/resources/backgrounds); лучше конвертировать их в mp4: так они меньше весят, и лаунчер их точно увидит. Обои и видеофоны достаточно положить во внутреннюю память, приложение найдёт их само.
 
 </details>
 
-## Сборка
-
 <details>
-<summary>Показать</summary>
+<summary><b>Сборка</b></summary>
 
 Нужны Android Studio (или JDK 17+ и Android SDK) и Gradle 9.x.
 

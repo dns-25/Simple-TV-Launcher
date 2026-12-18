@@ -22,10 +22,8 @@
 
 **Завантажити:** [остання версія в Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Обговорення (російською):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [Встановлення](#встановлення) · [Відомі проблеми](#відомі-проблеми)
 
-## Можливості
-
 <details>
-<summary>Показати</summary>
+<summary><b>Можливості</b></summary>
 
 **Безкоштовний, легкий і швидкий.** Без каналів, рекомендацій, зайвих сервісів та реклами.
 
@@ -77,10 +75,8 @@
 
 </details>
 
-## Встановлення
-
 <details>
-<summary>Показати</summary>
+<summary><b>Встановлення</b></summary>
 
 Найзручніше ставити лаунчер прямо зі смартфона через ADB — застосунком **[atvTools](https://4pda.to/forum/index.php?showtopic=1116078)** або **[FastInstaller](https://4pda.to/forum/index.php?showtopic=1118973)** (посилання ведуть на 4PDA, російською). Комп'ютер, флешка та root не потрібні.
 
@@ -148,10 +144,8 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 
 </details>
 
-## Відомі проблеми
-
 <details>
-<summary>Показати</summary>
+<summary><b>Відомі проблеми</b></summary>
 
 ### 1. Затримки та «залипання» кнопок пульта
 На деяких пристроях після надання доступу до спеціальних можливостей і ввімкнення обробника кнопки «Додому» з'являються затримки та «залипання» кнопок пульта в усіх застосунках. Проблема не саме в Simple TV Launcher, а в особливостях роботи Android TV: щоб кнопка «Додому» вела в наш лаунчер, службі треба перехоплювати натискання клавіш буквально в усіх застосунках. Через це навіть на потужних пристроях можливі підвисання (в автора проявилися на телевізорі Philips 50PUS8506/60).
@@ -199,19 +193,15 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 
 </details>
 
-## Шпалери
-
 <details>
-<summary>Показати</summary>
+<summary><b>Шпалери</b></summary>
 
 Добірка шпалер для головного екрана: [Google Диск](https://drive.google.com/file/d/1ou_BwechTGbiR9tA5E9WUOuZsPeq6Zew/). Колір і фактура шпалер впливають на вигляд усього лаунчера, тож спробуйте поєднувати їх із розмиттям, затемненням і насиченістю. Відеофони можна взяти, наприклад, [тут](https://ihaqdonate.com/resources/backgrounds); краще конвертувати їх у mp4: так вони менше важать, і лаунчер їх точно побачить. Шпалери та відеофони достатньо покласти у внутрішню пам'ять, застосунок знайде їх сам.
 
 </details>
 
-## Збірка
-
 <details>
-<summary>Показати</summary>
+<summary><b>Збірка</b></summary>
 
 Потрібні Android Studio (або JDK 17+ і Android SDK) та Gradle 9.x.
 

@@ -22,10 +22,8 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 
 **Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [How to Install](#how-to-install) · [Known issues](#known-issues)
 
-## Features
-
 <details>
-<summary>Show</summary>
+<summary><b>Features</b></summary>
 
 **Free, lightweight and fast.** No channels, no recommendations, no extra services and no ads.
 
@@ -77,10 +75,8 @@ The widget expands for long city names. The first line shows "Feels like −22 �
 
 </details>
 
-## How to Install
-
 <details>
-<summary>Show</summary>
+<summary><b>How to Install</b></summary>
 
 The easiest way is to install the launcher straight from your smartphone over ADB, using **[atvTools](https://4pda.to/forum/index.php?showtopic=1116078)** or **[FastInstaller](https://4pda.to/forum/index.php?showtopic=1118973)** (the links lead to 4PDA, in Russian). No computer, USB stick or root needed.
 
@@ -148,10 +144,8 @@ Install the new apk over the old one in any of these ways; your settings are kep
 
 </details>
 
-## Known issues
-
 <details>
-<summary>Show</summary>
+<summary><b>Known issues</b></summary>
 
 ### 1. Remote control lag and "stuck" buttons
 On some devices, after accessibility access is granted and Home button handling is on, the remote lags and its buttons "stick" in every app. This is not specific to Simple TV Launcher but to how Android TV works: for Home to open our launcher, the service has to intercept key presses in all apps. Even powerful devices can stutter because of that (the author saw it on a Philips 50PUS8506/60).
@@ -199,19 +193,15 @@ On some TCL televisions the volume jumps by two steps per press while the access
 
 </details>
 
-## Wallpapers
-
 <details>
-<summary>Show</summary>
+<summary><b>Wallpapers</b></summary>
 
 A [wallpaper pack on Google Drive](https://drive.google.com/file/d/1ou_BwechTGbiR9tA5E9WUOuZsPeq6Zew/) for the home screen. Their color and texture shape the look of the whole launcher, so try them together with blur, dimming and saturation. Video backgrounds can be found, for example, [here](https://ihaqdonate.com/resources/backgrounds); converting them to mp4 keeps them small and makes sure the launcher picks them up. Just put wallpapers and video backgrounds into internal storage and the app will find them.
 
 </details>
 
-## Build
-
 <details>
-<summary>Show</summary>
+<summary><b>Build</b></summary>
 
 Requires Android Studio (or JDK 17+ and the Android SDK) and Gradle 9.x.
 
