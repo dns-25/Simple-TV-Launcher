@@ -48,10 +48,11 @@ android {
 
     defaultConfig {
         applicationId = "com.simpletvlauncher"
-        minSdk = 24
+        minSdk = 23
+        vectorDrawables.generatedDensities()
         targetSdk = 34
-        versionCode = 56
-        versionName = "2.0.3"
+        versionCode = 76
+        versionName = "2.1"
     }
 
     signingConfigs {

@@ -46,6 +46,15 @@ public class MainActivity extends Activity {
     private float mx, gap;
     private float pitch, rowPitch, tw, th, vy;
     private int cols;
+    private boolean stripClip;                  // лента длиннее окна: плитки за краями панели обрезаются, у краёв стрелки
+    private float stripL, stripR, stripA0, stripA1, stripBandT, stripBandB;
+    private float stripFl, stripFr, stripTw, stripSoftNow = -1f;     // где маска полностью прозрачна/непрозрачна; ширина плитки; текущая «мягкость»
+    private final float[] stripSpan = new float[3];       // окно ленты в координатах content: по нему обрезается стекло фокуса tvOS
+    private final android.graphics.Paint stripMask = new android.graphics.Paint();
+    private final android.graphics.Path stripShape = new android.graphics.Path();
+    { stripMask.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)); }     // окно подсветки и область самих плиток ленты
+    private int stripFirst;                     // номер первой плитки в окне ленты
+    private StripArrow arrowL, arrowR;
     private int contentH;
 
     private FrameLayout root, content;
@@ -109,6 +118,34 @@ public class MainActivity extends Activity {
             c.drawRect(0, 0, w, fade, fp);
             c.restore();
             c.restoreToCount(sc);
+        }
+    }
+
+    /** Стрелка у края матовой панели «бесконечной ленты»: за этим краем есть ещё приложения. */
+    static class StripArrow extends View {
+        private final boolean right;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+        StripArrow(Context c, boolean right) {
+            super(c);
+            this.right = right;
+            setFocusable(false);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+        }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), hh = getHeight(), x0 = right ? w * 0.28f : w * 0.72f, x1 = right ? w * 0.72f : w * 0.28f;
+            path.reset();
+            path.moveTo(x0, hh / 2f - w * 0.44f);
+            path.lineTo(x1, hh / 2f);
+            path.lineTo(x0, hh / 2f + w * 0.44f);
+            p.setStrokeWidth(w * 0.22f + 3f);
+            p.setColor(0x55000000);
+            c.drawPath(path, p);
+            p.setStrokeWidth(w * 0.22f);
+            p.setColor(0xF0FFFFFF);
+            c.drawPath(path, p);
         }
     }
 
@@ -323,13 +360,47 @@ public class MainActivity extends Activity {
         hlGridR.over = true;
         root.addView(hlTop, new FrameLayout.LayoutParams(-1, -1));      // рамка фокуса лежит под кнопками
 
-        content = new FrameLayout(this);
+        content = new FrameLayout(this) {
+            @Override protected boolean drawChild(android.graphics.Canvas c, View child, long time) {
+                // плитки ленты и их подсветка не выходят за матовую панель; плитка у края к тому же быстро гаснет (см. stripFade), так что срез не виден
+                if (stripClip && (child instanceof AppTile || child == hlGrid || child == hlGridR)) {
+                    // вся лента рисуется в ОДИН слой, и на краях панели он растворяется градиентом (слой на каждую плитку был бы слишком тяжёл)
+                    if (stripLayer < 0) {
+                        stripLayer = c.save();
+                        c.clipPath(stripShape);         // углы панели скруглены: плитка не должна выступать за них
+                        c.saveLayer(stripL, stripBandT, stripR, stripBandB, null);
+                    }
+                    return super.drawChild(c, child, time);
+                }
+                closeStripLayer(c);
+                return super.drawChild(c, child, time);
+            }
+            private int stripLayer = -1;
+            private void closeStripLayer(android.graphics.Canvas c) {
+                if (stripLayer < 0) return;
+                c.drawRect(stripL, stripBandT, stripR, stripBandB, stripMask);
+                c.restoreToCount(stripLayer);
+                stripLayer = -1;
+            }
+            @Override protected void dispatchDraw(android.graphics.Canvas c) {
+                super.dispatchDraw(c);
+                closeStripLayer(c);
+            }
+        };
         content.setClipChildren(false);
+        // прозрачность плиток ленты пересчитывается перед каждым кадром: конец анимации переезда мог бы оставить плитку полупрозрачной
+        content.getViewTreeObserver().addOnPreDrawListener(() -> { if (stripClip) fadeStrip(); return true; });
         frost = new FrostPanel(this);
         frost.setVisibility(View.INVISIBLE);       // до размещения плиток панель была бы крошечным «пузырьком» у левого края
         content.addView(frost, new FrameLayout.LayoutParams(10, 10));
         content.addView(hlGrid, new FrameLayout.LayoutParams(-1, -1));
         content.addView(hlGridR, new FrameLayout.LayoutParams(-1, -1));
+        arrowL = new StripArrow(this, false);
+        arrowR = new StripArrow(this, true);
+        arrowL.setVisibility(View.GONE);
+        arrowR.setVisibility(View.GONE);
+        content.addView(arrowL, new FrameLayout.LayoutParams(10, 10));
+        content.addView(arrowR, new FrameLayout.LayoutParams(10, 10));
         sv = new FadeScroll(this, Math.round(56 * s));    // при прокрутке верх списка плавно гаснет, а не обрезается по линии
         sv.setVerticalScrollBarEnabled(false);
         sv.setClipChildren(false);
@@ -737,7 +808,7 @@ public class MainActivity extends Activity {
             // два ряда вместе с нижней частью обязаны помещаться без прокрутки на любом экране: при нехватке высоты плитки уменьшаются,
             // а свободная ширина уходит в интервал между ними
             // при самой крупной сетке (4 плитки в ряду) с нижней панелью «Настройки» без прокрутки помещается один ряд, с панелью наверху — два
-            int fit = cols == 4 && !prefs.panelTop() ? 1 : 2;
+            int fit = prefs.strip() || (cols == 4 && !prefs.panelTop()) ? 1 : 2;
             float maxTh = (H - vy - gridTop() - below - (fit - 1) * gap) / fit;
             if (maxTh > 0 && th > maxTh) { th = maxTh; tw = th / ratio; }
             if (sq) spreadGroup(availW);
@@ -785,12 +856,117 @@ public class MainActivity extends Activity {
 
     private float gridTop() { return 100 * s; }
     /** Положение плитки в ряду: неполный (и при заданном размере любой) ряд сдвигается по выравниванию — влево, по центру или вправо. */
+    private boolean stripOn() { return prefs.strip(); }
+    /** Подписи категорий нужны, только пока категорий две: с кнопками в капсуле остаётся одна. */
+    private boolean hdrsOn() { return prefs.showHdrs() && !prefs.panelTop(); }
+
     private float slotX(int i) {
+        if (stripOn()) {        // одна строка: первой в окне стоит плитка stripFirst, остальные уходят за края панели
+            int n = Math.min(cols, Math.max(1, visible.size()));
+            float free = Math.max(0, (W - 2 * mx) - ((n - 1) * pitch + tw)), al = prefs.gridAlign();
+            return mx + gridOff + (i - stripFirst) * pitch + free * al / 2f;
+        }
         int rs = i / cols * cols, n = Math.min(cols, Math.max(1, visible.size() - rs));
         float free = Math.max(0, (W - 2 * mx) - ((n - 1) * pitch + tw)), al = prefs.gridAlign();
         return mx + gridOff + (i - rs) * pitch + free * al / 2f;
     }
-    private float slotY(int i) { return gridTop() + (i / cols) * rowPitch; }
+    private float slotY(int i) { return stripOn() ? gridTop() : gridTop() + (i / cols) * rowPitch; }
+
+    private void placeTiles() {
+        for (int k = 0; k < tiles.size(); k++) moveTo(tiles.get(k), slotX(k), slotY(k));
+        fadeStrip();
+    }
+
+    /**
+     * Плитка ленты за краем окна не обрезается (у обрезанной видны острые углы), а гаснет: чем дальше от окна, тем прозрачнее.
+     * Вызывается и на каждом кадре переезда, поэтому прозрачность задаётся самой плитке, а не при отрисовке родителя.
+     */
+    private final android.graphics.Rect stripClipRect = new android.graphics.Rect();
+
+    private void stripFade(View v) {
+        float a = 1f;
+        if (stripClip) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+            float x0 = lp.leftMargin + v.getTranslationX(), x1 = x0 + lp.width;
+            // плитка, которой в окне ещё нет, невидима; въезжающая проявляется на первых 40% своей ширины, а край растворяет маска слоя
+            float vis = Math.max(0f, Math.min(x1, stripA1) - Math.max(x0, stripA0)) / lp.width;
+            a = Math.min(1f, vis / 0.4f);
+        } else if (v.getClipBounds() != null) {
+            v.setClipBounds(null);
+        }
+        if (v.getAlpha() != a) v.setAlpha(a);
+        // рамка фокуса и подложка гаснут вместе с плиткой, иначе у края виден «пустой» контур со срезом
+        if (v.hasFocus()) {
+            if (hlGrid.getAlpha() != a) hlGrid.setAlpha(a);
+            if (hlGridR.getAlpha() != a) hlGridR.setAlpha(a);
+        }
+    }
+
+    /**
+     * Маска краёв ленты. В покое узкая (крайние плитки не тускнеют), а пока лента едет, затухание захватывает около половины
+     * крайней плитки, и срезанный край плитки не виден. soft: 0 в покое, 1 при движении.
+     */
+    private void applyStripMask(float soft) {
+        float w = stripR - stripL, k = soft * 0.52f * stripTw;      // в покое фейда нет, при переезде он заходит внутрь примерно на полплитки
+        float l1 = Math.min(stripFl + k, stripL + w * 0.45f), r1 = Math.max(stripFr - k, stripR - w * 0.45f);
+        stripMask.setShader(new android.graphics.LinearGradient(stripL, 0, stripR, 0,
+                new int[]{0x00000000, 0xFF000000, 0xFF000000, 0x00000000},
+                new float[]{0f, (l1 - stripL) / w, (r1 - stripL) / w, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        stripSoftNow = soft;
+        stripSpan[2] = soft * 0.12f * stripTw;       // стекло фокуса гаснет чуть раньше границы, и тоже только пока лента едет
+    }
+
+    private void fadeStrip() {
+        if (stripClip && stripTw > 0) {
+            float m = 0f;
+            for (AppTile t : tiles) m = Math.max(m, Math.abs(t.getTranslationX()));
+            float soft = Math.min(1f, m / stripTw);
+            soft *= soft;       // к концу переезда маска быстро сужается обратно, и вставшая на место плитка не тускнеет
+            if (Math.abs(soft - stripSoftNow) > 0.03f || (soft == 0f && stripSoftNow != 0f)) { applyStripMask(soft); content.invalidate(); }
+        }
+        for (AppTile t : tiles) { stripFade(t); t.clipSpan = stripClip ? stripSpan : null; }
+        if (!(getCurrentFocus() instanceof AppTile) && hlGrid.getAlpha() != 1f) { hlGrid.setAlpha(1f); hlGridR.setAlpha(1f); }
+    }
+
+    /** Сдвигает окно ленты так, чтобы плитка с этим номером была видна целиком. */
+    private void stripReveal(int idx) {
+        if (!stripOn() || idx < 0 || tiles.isEmpty()) return;
+        int f = stripFirst;
+        if (idx < f) f = idx; else if (idx >= f + cols) f = idx - cols + 1;
+        f = Math.max(0, Math.min(f, Math.max(0, tiles.size() - cols)));
+        if (f == stripFirst) return;
+        stripFirst = f;
+        slide(tiles, this::placeTiles);
+        updateArrows();
+        View fv = getCurrentFocus();
+        if (fv instanceof AppTile) moveHighlight(fv);
+        invalidateFrost();
+    }
+
+    private void updateArrows() {
+        if (arrowL == null) return;
+        arrowL.setVisibility(stripClip && stripFirst > 0 ? View.VISIBLE : View.GONE);
+        arrowR.setVisibility(stripClip && stripFirst + cols < visible.size() ? View.VISIBLE : View.GONE);
+    }
+
+    private float arrCy, arrPx, arrPw;
+
+    /** Стрелки стоят снаружи матовой панели, посередине между её краем и краем экрана. */
+    private void placeArrows() {
+        if (!stripClip || arrowL == null) return;
+        placeArrow(arrowL, arrPx / 2f, arrCy, 20 * s, 50 * s);
+        placeArrow(arrowR, arrPx + arrPw + (W - arrPx - arrPw) / 2f, arrCy, 20 * s, 50 * s);
+    }
+
+    private void placeArrow(View a, float cx, float cy, float w, float hh) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) a.getLayoutParams();
+        lp.width = Math.round(w);
+        lp.height = Math.round(hh);
+        lp.leftMargin = Math.round(cx - w / 2f);
+        lp.topMargin = Math.round(cy - hh / 2f);
+        a.setLayoutParams(lp);
+        a.bringToFront();
+    }
 
     // ------------------------------------------------------------ построение интерфейса
     private <T extends View> T place(T v, float x, float y, float w, float hh) {
@@ -840,13 +1016,16 @@ public class MainActivity extends Activity {
             if (old != null) old.cancel();
             v.setTranslationX(dx);
             v.setTranslationY(dy);
+            if (v instanceof AppTile) stripFade(v);
             if (dx == 0 && dy == 0) continue;
             // свой аниматор: v.animate() занят увеличением в фокусе, и его отмена остановила бы переезд
             android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
                     android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_X, dx, 0f),
                     android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dy, 0f));
-            a.setDuration(240);
-            a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+            if (v instanceof AppTile) a.addUpdateListener(an -> stripFade(v));
+            boolean quick = stripClip && v instanceof AppTile;       // плитки ленты переезжают быстрее: новая не должна долго торчать недоехавшей
+            a.setDuration(quick ? 150 : 240);
+            a.setInterpolator(new android.view.animation.DecelerateInterpolator(quick ? 1.2f : 1.6f));
             // тот, кого несут, проезжает поверх соседей, а не под ними
             if (v == movingButton || v == movingTile) v.setTranslationZ(1f);
             a.addListener(new android.animation.AnimatorListenerAdapter() {
@@ -1030,7 +1209,7 @@ public class MainActivity extends Activity {
                 if (left < x1 + air && left + longest > x0 - air) return true;
             }
         }
-        if (prefs.showHdrs() && appsHdr != null && frostTop + pinOff - (30 + CAPS_HALF * 21 * UI.fs) * s < lim) {
+        if (hdrsOn() && appsHdr != null && frostTop + pinOff - (30 + CAPS_HALF * 21 * UI.fs) * s < lim) {
             float tw0 = appsHdr.getPaint().measureText(appsHdr.getText().toString());
             float bw = panelW > 0 ? panelW - 2 * pad : W - 2 * mx;
             float left = (panelW > 0 ? panelX + pad : mx) + (bw - tw0) * prefs.labelPos() / 2f;
@@ -1215,7 +1394,7 @@ public class MainActivity extends Activity {
         laidH = root.getHeight();
         float winH = laidH > 0 ? laidH : H;      // окно бывает ниже экрана (системные панели): просветы считаются по нему
         int n = visible.size();
-        int rows = Math.max(1, (n + cols - 1) / cols);
+        int rows = stripOn() ? 1 : Math.max(1, (n + cols - 1) / cols);
         float gridEnd = gridTop() + rows * rowPitch - gap;
         // матовая панель за сеткой: отступ от плиток до края со всех сторон одинаковый
         float px = mx - pad, py = gridTop() - pad, pw = W - 2 * mx + 2 * pad, ph = gridEnd + pad - py;
@@ -1226,6 +1405,38 @@ public class MainActivity extends Activity {
         }
         panelX = px;
         panelW = pw;
+        // «бесконечная лента»: окно из cols плиток внутри панели; остальное обрезается по её внутренним краям, а у краёв стоят стрелки
+        stripClip = stripOn() && n > cols;
+        if (!stripClip) { stripFirst = 0; hlGrid.setAlpha(1f); hlGridR.setAlpha(1f); }
+        if (stripClip) {
+            float ext = pad > 0 ? Math.max(4 * s, Math.min(pad - 12 * s, gap * 0.8f)) : Math.min(gap * 0.8f, tw * 0.05f + 2 * s);
+            stripA0 = px + pad;
+            stripA1 = px + pw - pad;
+            stripL = px + s;
+            stripR = px + pw - s;
+            float fl = Math.max(stripL + 1, stripA0 - ext), fr = Math.min(stripR - 1, stripA1 + ext);
+            stripBandT = gridTop() - th * 0.6f;
+            stripBandB = gridTop() + th * 1.6f;
+            stripSpan[0] = stripL;
+            stripSpan[1] = stripR;
+
+            stripShape.rewind();
+            float rr = 44 * s;
+            stripShape.addRoundRect(px, py, px + pw, py + ph, rr, rr, android.graphics.Path.Direction.CW);
+            stripShape.addRect(px + rr, py - th, px + pw - rr, py + ph + th, android.graphics.Path.Direction.CW);     // по вертикали, вдали от углов, ничего не режется
+            stripFl = fl;
+            stripFr = fr;
+            stripTw = tw;
+            stripSoftNow = -1f;
+            applyStripMask(0f);
+            // стрелка стоит ровно посередине между краем панели и первой (последней) плиткой
+            arrCy = gridTop() + th / 2f;
+            arrPx = px;
+            arrPw = pw;
+            placeArrows();
+        }
+        updateArrows();
+        fadeStrip();
         FrameLayout.LayoutParams fl = (FrameLayout.LayoutParams) frost.getLayoutParams();
         fl.leftMargin = Math.round(px);
         fl.topMargin = Math.round(py);
@@ -1237,7 +1448,7 @@ public class MainActivity extends Activity {
         boolean pt = prefs.panelTop();
         int mode = prefs.gridPin();
         float panelEnd = gridEnd + pad, panelH = 104 * s;
-        setHdr.setVisibility(pt || !prefs.showHdrs() ? View.GONE : View.VISIBLE);
+        setHdr.setVisibility(pt || !hdrsOn() ? View.GONE : View.VISIBLE);
         for (GlassView g : setTiles) show(g, !pt);
         // сетка стоит по центру (по настройке или потому, что «по ширине» уже не растягивается) — кнопки тоже по центру:
         // они бывают шире такой сетки, и от левого края первой плитки торчали бы вправо
@@ -1300,7 +1511,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------ настройки / данные
     private String sigOf() {
         return prefs.hidden().toString() + prefs.order() + prefs.solid() + prefs.hideCity() + prefs.showDate()
-                + prefs.cols() + prefs.bgShown() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showBluetoothBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
+                + prefs.cols() + prefs.strip() + prefs.bgShown() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showBluetoothBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
                 + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.anim() + prefs.lightMode() + prefs.showAppsBtn() + prefs.buttonOrder(true) + prefs.buttonOrder(false);
     }
 
@@ -1309,7 +1520,7 @@ public class MainActivity extends Activity {
      * Без названия и подписей отступ от виджета погоды до матовой панели равен отступу от неё до нижних кнопок.
      */
     private void geom() {
-        boolean ti = prefs.showTitle(), hd = prefs.showHdrs();
+        boolean ti = prefs.showTitle(), hd = hdrsOn();
         float f = titleF(), top;
         if (!ti) top = 194 + (hd ? 48 : clockDrop());
         else if (hd) top = 335 + (f > 1f ? 115 : 80) * (f - 1f);      // при крупном шрифте под названием больше места до подписи категории
@@ -1384,14 +1595,14 @@ public class MainActivity extends Activity {
     /** Название выбранного приложения и подписи категорий — по настройкам. */
     private void applyLabels() {
         shelfTitle.setVisibility(prefs.showTitle() ? View.VISIBLE : View.INVISIBLE);
-        boolean hd = prefs.showHdrs();
+        boolean hd = hdrsOn();
         int at = prefs.labelPos();
         int gr = at == 1 ? Gravity.CENTER : (at == 2 ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL;
         shelfTitle.setGravity(gr);
         appsHdr.setGravity(gr);
         setHdr.setGravity(gr);
         appsHdr.setVisibility(hd ? View.VISIBLE : View.INVISIBLE);
-        setHdr.setVisibility(hd && !prefs.panelTop() ? View.VISIBLE : View.GONE);
+        setHdr.setVisibility(hd ? View.VISIBLE : View.GONE);
     }
 
     private void applyPrefs() {
@@ -1507,6 +1718,7 @@ public class MainActivity extends Activity {
         for (AppTile t : tiles) { content.removeView(t); slots.remove(t); }
         tiles.clear();
         AppTile toFocus = null;
+        stripFirst = stripOn() ? Math.max(0, Math.min(stripFirst, visible.size() - cols)) : 0;
         boolean sq = shapeBuilt == 1;
         float rad = sq ? th * 0.23f : 22 * s;
         for (int i = 0; i < visible.size(); i++) {
@@ -1522,6 +1734,7 @@ public class MainActivity extends Activity {
             if (it.pkg.equals(focusedPkg)) toFocus = t;
         }
         hlGridR.bringToFront();       // кольцо должно лежать поверх только что добавленных плиток
+        if (arrowL != null) { arrowL.bringToFront(); arrowR.bringToFront(); }
         if (toFocus != null) toFocus.requestFocus();
     }
 
@@ -1628,7 +1841,7 @@ public class MainActivity extends Activity {
 
     private void hideButton(GlassView g) {
         if (g == btnLauncher) return;
-        List<GlassView> row = buttons(true); row.removeIf(v -> v.getVisibility() != View.VISIBLE);
+        List<GlassView> row = buttons(true); for (int q = row.size() - 1; q >= 0; q--) if (row.get(q).getVisibility() != View.VISIBLE) row.remove(q);
         int at = row.indexOf(g);
         prefs.raw().edit().putBoolean((String) g.getTag(), g == btnSource).apply();
         layoutTop();
@@ -1760,7 +1973,7 @@ public class MainActivity extends Activity {
         if (!moving && e.getAction() == KeyEvent.ACTION_DOWN
                 && (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT) && (barButton(fv) || fv == weatherPill)) {
             List<GlassView> row = buttons(fv.getParent() == root);
-            row.removeIf(g -> g.getVisibility() != View.VISIBLE);
+            for (int q = row.size() - 1; q >= 0; q--) if (row.get(q).getVisibility() != View.VISIBLE) row.remove(q);
             int i = row.indexOf(fv), next = i + (kc == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
             if (next >= 0 && next < row.size()) row.get(next).requestFocus();
             else if (i == 0 && fv.getParent() == root && next < 0 && weatherPill.isShown()) weatherPill.requestFocus();
@@ -1768,6 +1981,14 @@ public class MainActivity extends Activity {
         }
         // из верхнего ряда в сторону «в никуда» выбор не уходит: на список приложений — только кнопкой «Вниз»
         if (!moving && ((fv == topLast && kc == KeyEvent.KEYCODE_DPAD_RIGHT) || (fv == weatherPill && kc == KeyEvent.KEYCODE_DPAD_LEFT))) return true;
+        // «бесконечная лента»: влево и вправо по всей ленте, окно с плитками за выбором двигается само (см. onFocused)
+        if (!moving && stripOn() && fv instanceof AppTile && e.getAction() == KeyEvent.ACTION_DOWN
+                && (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            int i = tiles.indexOf(fv), cnt = tiles.size(), to = i + (kc == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+            if (to < 0 || to >= cnt) to = prefs.cycle() ? (to < 0 ? cnt - 1 : 0) : i;
+            if (to != i) tiles.get(to).requestFocus();
+            return true;
+        }
         // переход через край ряда (по вертикали выбор ходит как обычно): включено «Циклический переход» — по кругу внутри ряда,
         // выключено — на соседний ряд (вправо с последней плитки на первую плитку следующего ряда, влево — на последнюю предыдущего)
         if (!moving && fv instanceof AppTile && e.getAction() == KeyEvent.ACTION_DOWN
@@ -1831,8 +2052,8 @@ public class MainActivity extends Activity {
                 switch (e.getKeyCode()) {
                     case KeyEvent.KEYCODE_DPAD_LEFT: ni = i - 1; break;
                     case KeyEvent.KEYCODE_DPAD_RIGHT: ni = i + 1; break;
-                    case KeyEvent.KEYCODE_DPAD_UP: ni = i - cols; break;
-                    case KeyEvent.KEYCODE_DPAD_DOWN: ni = i + cols; break;
+                    case KeyEvent.KEYCODE_DPAD_UP: ni = stripOn() ? i : i - cols; break;
+                    case KeyEvent.KEYCODE_DPAD_DOWN: ni = stripOn() ? i : i + cols; break;
                     case KeyEvent.KEYCODE_DPAD_CENTER:
                     case KeyEvent.KEYCODE_ENTER:
                     case KeyEvent.KEYCODE_BACK:
@@ -1843,7 +2064,7 @@ public class MainActivity extends Activity {
                 if (ni >= 0 && ni < tiles.size() && ni != i) {
                     visible.add(ni, visible.remove(i));
                     tiles.add(ni, tiles.remove(i));
-                    slide(tiles, () -> { for (int k = 0; k < tiles.size(); k++) moveTo(tiles.get(k), slotX(k), slotY(k)); });
+                    slide(tiles, this::placeTiles);
                     moveHighlight(movingTile);
                     glide(movingTile);
                     ensureVisible(movingTile);
@@ -1895,6 +2116,7 @@ public class MainActivity extends Activity {
 
     /** Подкручивает прокрутку так, чтобы плитка с подсветкой целиком была видна. */
     private void ensureVisible(View v) {
+        if (v instanceof AppTile) stripReveal(tiles.indexOf(v));
         RectF r = slots.get(v);
         if (r == null || v.getParent() != content) return;
         float pad = BOTTOM_PAD * s;
@@ -1913,6 +2135,7 @@ public class MainActivity extends Activity {
     }
 
     private void onFocused(View v) {
+        if (v instanceof AppTile) stripReveal(tiles.indexOf(v));
         if (v instanceof GlassView) moveHighlight(v);
         ensureVisible(v);
         if (moving) return;
@@ -2131,6 +2354,7 @@ public class MainActivity extends Activity {
     private static final String[][] SYSTEM_SOURCE_PANELS = {
             // действие + компонент (Xiaomi, панель из приложения Live TV: работает и при отключённом стоковом лаунчере)
             {"act+cmp", "com.android.tv.action.VIEW_INPUTS", "com.mitv.livetv", "com.mitv.livetv.input.SelectInputActivity"},
+            {"xiaomi"},             // окно Xiaomi по широковещательной команде
             {"act", "com.android.tv.action.VIEW_INPUTS"},
             {"com.mediatek.wwtv.tvcenter", "com.mediatek.wwtv.tvcenter.nav.inputpanel.InputsPanelActivity"},
             {"act", "com.xiaomi.mitv.settings.INPUTSOURCE_POPUP"},
@@ -2139,10 +2363,23 @@ public class MainActivity extends Activity {
             {"com.google.android.tvlauncher", "com.google.android.tvlauncher.inputs.InputsPanelActivity"},
     };
 
+    private boolean sendXiaomiSourcePopup() {
+        try {
+            getPackageManager().getPackageInfo("com.xiaomi.mitv.settings", 0);
+            sendBroadcast(new Intent("com.xiaomi.mitv.settings.INPUTSOURCE_POPUP"));
+            return true;
+        } catch (Throwable ignored) { return false; }
+    }
+
     private boolean openSystemSourcePanel() {
+        if (Inputs.hyperOs() && sendXiaomiSourcePopup()) return true;      // на HyperOS прежние способы выдают ошибку
         for (String[] p : SYSTEM_SOURCE_PANELS) {
             try {
                 Intent i;
+                if ("xiaomi".equals(p[0])) {
+                    if (sendXiaomiSourcePopup()) return true;
+                    continue;
+                }
                 if ("act+cmp".equals(p[0])) i = new Intent(p[1]).setClassName(p[2], p[3]);
                 else if ("act".equals(p[0])) i = new Intent(p[1]);
                 else i = new Intent().setClassName(p[0], p[1]);
@@ -2156,8 +2393,9 @@ public class MainActivity extends Activity {
     }
 
     private void pickSource() {
+        // сначала системное окно источников; своё меню лаунчера показываем, только если система его не открыла
         if (openSystemSourcePanel()) return;
-        final List<Inputs.Entry> inputs = Inputs.list(this);
+        final List<Inputs.Entry> inputs = Inputs.listForMenu(this);
         if (inputs.isEmpty()) {
             android.widget.Toast.makeText(this, L.t("Источники сигнала не найдены"), android.widget.Toast.LENGTH_SHORT).show();
             return;
@@ -2169,12 +2407,8 @@ public class MainActivity extends Activity {
             kinds[i] = inputs.get(i).kind;
         }
         show(GlassDialog.menuIcons(this, L.t("Источник сигнала"), names, kinds, i -> {
-            try {
-                Uri u = android.media.tv.TvContract.buildChannelUriForPassthroughInput(inputs.get(i).id);
-                startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Throwable t) {
+            if (!Inputs.open(this, inputs.get(i).id, 0))
                 android.widget.Toast.makeText(this, L.t("Не удалось переключить источник"), android.widget.Toast.LENGTH_SHORT).show();
-            }
         }));
     }
 

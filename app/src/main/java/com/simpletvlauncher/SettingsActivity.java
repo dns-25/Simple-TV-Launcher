@@ -171,7 +171,12 @@ public class SettingsActivity extends ScreenActivity {
         divider();
         shapeRow = row(L.t("Форма плиток"), () -> L.t(Prefs.SHAPE_NAMES[prefs.tileShape()]), this::askShape);
         tileRow = row(L.t("Размер плиток"), () -> L.t(Prefs.TILE_NAMES[prefs.tileSize()]), this::askTile);
-        slider(L.t("Приложений в ряду"), 4, prefs.maxCols(), 1, prefs::cols, prefs::setCols, "");
+        stripRow = row(L.t("Бесконечная лента (один ряд с прокруткой по горизонтали)"), () -> prefs.strip() ? L.t("Вкл") : L.t("Выкл"), () -> {
+            prefs.setStrip(!prefs.strip());
+            build();            // в ленте число плиток в окне не настраивается: ползунка «Приложений в ряду» нет
+            stripRow.requestFocus();
+        });
+        if (!prefs.strip()) slider(L.t("Приложений в ряду"), 4, prefs.maxCols(), 1, prefs::cols, prefs::setCols, "");
         row(L.t("Положение сетки приложений"), () -> L.t(Prefs.PIN_NAMES[prefs.gridPin()]), () -> askOpt(L.t("Положение сетки приложений"), Prefs.PIN_NAMES, prefs.gridPin(), prefs::setGridPin));
         row(L.t("Выравнивание плиток"), () -> L.t(Prefs.ALIGN_NAMES[prefs.gridAlign()]), () -> askOpt(L.t("Выравнивание плиток"), Prefs.ALIGN_NAMES, prefs.gridAlign(), prefs::setGridAlign));
         toggle(L.t("Скрыть подложку приложений"), prefs::noPanel, prefs::setNoPanel);
@@ -181,7 +186,7 @@ public class SettingsActivity extends ScreenActivity {
         toggle(L.t("Показывать дату и день недели"), prefs::showDate, prefs::setShowDate);
         toggle(L.t("Отображать название выбранного приложения"), prefs::showTitle, prefs::setShowTitle);
         row(L.t("Размер названия приложения"), () -> L.t(Prefs.TITLE_NAMES[prefs.titleSize()]), () -> askOpt(L.t("Размер названия приложения"), Prefs.TITLE_NAMES, prefs.titleSize(), prefs::setTitleSize));
-        toggle(L.t("Отображать подписи категорий"), prefs::showHdrs, prefs::setShowHdrs);
+        if (!prefs.panelTop()) toggle(L.t("Отображать подписи категорий"), prefs::showHdrs, prefs::setShowHdrs);      // с кнопками в капсуле категория одна, подписи скрыты сами
         row(L.t("Положение названия и подписей"), () -> L.t(Prefs.LABEL_NAMES[prefs.labelPos()]), () -> askOpt(L.t("Положение названия и подписей"), Prefs.LABEL_NAMES, prefs.labelPos(), prefs::setLabelPos));
         divider();
         toggle(L.t("Кнопка поиска"), prefs::showSearchBtn, prefs::setShowSearchBtn);
@@ -215,11 +220,10 @@ public class SettingsActivity extends ScreenActivity {
         divider();
         toggle(L.t("Показывать версию приложения напротив названия (в контекстном меню)"), prefs::showAppVersion, prefs::setShowAppVersion);
         divider();
-        row(L.t("Показать все скрытые приложения"), () -> prefs.hidden().size() + L.t(" скрыто"), this::askShowAll);
-        row(L.t("Сбросить порядок плиток (по алфавиту)"), () -> "", this::askResetOrder);
+        row(L.t("Вернуть все скрытые приложения на главный экран"), () -> prefs.hidden().size() + L.t(" скрыто"), this::askShowAll);
     }
 
-    private GlassView tileRow, shapeRow, topRow;
+    private GlassView tileRow, shapeRow, topRow, stripRow;
 
     private void askShape() {
         GlassDialog.menu(this, L.t("Форма плиток"), Prefs.tr(Prefs.SHAPE_NAMES), prefs.tileShape(), i -> {
@@ -456,6 +460,7 @@ public class SettingsActivity extends ScreenActivity {
         divider();
         // оба пункта включены по умолчанию, но без доступа к спецвозможностям не работают — пока он нужен, но не получен, рядом с «Вкл» жёлтый «!»
         warn(row(L.t("Кнопка домой ведёт в Simple TV Launcher (нужны спецвозможности)"), () -> prefs.homeKey() ? L.t("Вкл") : L.t("Выкл"), () -> prefs.setHomeKey(!prefs.homeKey())), prefs::homeKey);
+        toggle(L.t("Исправить двойной шаг громкости (если громкость меняется на 2 деления за нажатие)"), prefs::volFix, prefs::setVolFix);
         bootRow = row(L.t("Автозапуск лаунчера при включении устройства (нужны спецвозможности)"), () -> prefs.bootHome() ? L.t("Вкл") : L.t("Выкл"), () -> {
             prefs.setBootHome(!prefs.bootHome());
             build();            // строка про возврат лаунчера есть только при включённом автозапуске
@@ -1123,21 +1128,13 @@ public class SettingsActivity extends ScreenActivity {
     }
 
     private void askShowAll() {
-        GlassDialog.menu(this, L.t("Показать все скрытые приложения?"), new String[]{L.t("ОК"), L.t("Отмена")}, 1, i -> {
+        GlassDialog.menu(this, L.t("Вернуть все скрытые приложения на главный экран?"), new String[]{L.t("ОК"), L.t("Отмена")}, 1, i -> {
             if (i != 0) return;
             prefs.setHidden(new HashSet<String>());
             toast(L.t("Все приложения снова на рабочем столе"));
             refresh();
         }).show();
     }
-    private void askResetOrder() {
-        GlassDialog.menu(this, L.t("Сбросить порядок приложений?"), new String[]{L.t("ОК"), L.t("Отмена")}, 1, i -> {
-            if (i != 0) return;
-            prefs.setOrder(new ArrayList<String>());
-            toast(L.t("Порядок сброшен"));
-        }).show();
-    }
-
     private void askCity() {
         GlassDialog.input(this, L.t("Найти город"), L.t("Например: Казань"), prefs.city(), q -> {
             final String query = q.trim();

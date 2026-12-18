@@ -8,7 +8,6 @@ import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.os.ParcelUuid;
-import android.util.SparseArray;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCallback;
 import android.bluetooth.BluetoothGattCharacteristic;
@@ -48,20 +47,10 @@ final class BluetoothBattery {
     private static volatile boolean probing;
 
     private static final ParcelUuid FAST_PAIR = ParcelUuid.fromString("0000fe2c-0000-1000-8000-00805f9b34fb");
-    private static final Map<String, String> ADV = new ConcurrentHashMap<>();
     private static long advLast;
     private static volatile boolean advBusy;
 
     private BluetoothBattery() {}
-
-    /** Что устройство передавало в радиообъявлениях (для разбора неизвестных наушников). */
-    static String advInfo(String address) {
-        String s = ADV.get(address);
-        return why + " n" + seen + " m" + matched + " " + (s == null ? "-" : s);
-    }
-
-    private static volatile String why = "нет";       // что случилось с последним прослушиванием
-    private static volatile int seen, matched;
 
     /**
      * Наушники без роли гарнитуры на ТВ заряд системе не отдают, зато многие сообщают его в радиообъявлениях BLE:
@@ -69,24 +58,22 @@ final class BluetoothBattery {
      * Слушаем эфир несколько секунд, не чаще раза в минуту, и только объявления сопряжённых устройств из списка.
      */
     static void scanAdv(Context c, BluetoothAdapter bt, Handler main, Map<String, String> wanted, Runnable done) {
-        if (advBusy) { why = "идёт"; return; }
-        if (bt == null || wanted.isEmpty()) { why = "пусто"; return; }
+        if (advBusy) return;
+        if (bt == null || wanted.isEmpty()) return;
         String perm = Build.VERSION.SDK_INT >= 31 ? "android.permission.BLUETOOTH_SCAN" : "android.permission.ACCESS_FINE_LOCATION";
-        if (c.checkSelfPermission(perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) { why = "права"; return; }
+        if (c.checkSelfPermission(perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
         long now = android.os.SystemClock.elapsedRealtime();
         if (advLast != 0 && now - advLast < RETRY_MS) return;
         advLast = now;
         final BluetoothLeScanner scanner;
-        try { scanner = bt.getBluetoothLeScanner(); } catch (RuntimeException e) { why = "ошибка"; return; }
-        if (scanner == null) { why = "нет сканера"; return; }
+        try { scanner = bt.getBluetoothLeScanner(); } catch (RuntimeException e) { return; }
+        if (scanner == null) return;
         advBusy = true;
-        seen = 0; matched = 0; why = "слушаю";
         final ScanCallback cb = new ScanCallback() {
-            @Override public void onScanFailed(int errorCode) { why = "сбой" + errorCode; advBusy = false; main.post(done); }
+            @Override public void onScanFailed(int errorCode) { advBusy = false; main.post(done); }
             @Override public void onBatchScanResults(java.util.List<ScanResult> list) { for (ScanResult r : list) onScanResult(0, r); }
             @Override public void onScanResult(int type, ScanResult r) {
                 try {
-                    seen++;
                     String address = r.getDevice().getAddress();
                     ScanRecord rec = r.getScanRecord();
                     if (rec == null) return;
@@ -97,18 +84,12 @@ final class BluetoothBattery {
                             if (w.getValue() != null && !w.getValue().isEmpty() && n.toLowerCase(java.util.Locale.ROOT).contains(w.getValue())) address = w.getKey();
                         if (address == null) return;
                     }
-                    matched++;
-                    StringBuilder info = new StringBuilder("adv");
                     byte[] fp = rec.getServiceData(FAST_PAIR);
                     if (fp != null) {
-                        info.append(" fp:").append(hex(fp, 14));
                         put(address, fastPairBattery(fp));
                     }
                     byte[] bas = rec.getServiceData(ParcelUuid.fromString("0000180f-0000-1000-8000-00805f9b34fb"));
-                    if (bas != null && bas.length > 0) { info.append(" bas:").append(hex(bas, 2)); put(address, bas[0] & 0xFF); }
-                    SparseArray<byte[]> mfr = rec.getManufacturerSpecificData();
-                    for (int i = 0; mfr != null && i < mfr.size() && i < 2; i++) info.append(" m").append(Integer.toHexString(mfr.keyAt(i))).append(':').append(hex(mfr.valueAt(i), 10));
-                    ADV.put(address, info.toString());
+                    if (bas != null && bas.length > 0) { put(address, bas[0] & 0xFF); }
                     if (get(address) >= 0) main.post(done);
                 } catch (RuntimeException ignored) {}
             }
@@ -117,7 +98,6 @@ final class BluetoothBattery {
             @Override public void run() {
                 if (!advBusy) return;
                 advBusy = false;
-                if ("слушаю".equals(why)) why = "готово";
                 try { scanner.stopScan(cb); } catch (RuntimeException ignored) {}
                 main.post(done);
             }
@@ -125,7 +105,7 @@ final class BluetoothBattery {
         try {
             scanner.startScan(null, scanSettings(), cb);
             main.postDelayed(stop, 9000);
-        } catch (RuntimeException e) { advBusy = false; why = "не запущено"; }
+        } catch (RuntimeException e) { advBusy = false; }
     }
 
     /**
@@ -164,7 +144,6 @@ final class BluetoothBattery {
     // Группа 3 («сведения об устройстве»), код 3 — заряд левого, правого и футляра (бит 7 — идёт зарядка, 0x7F — неизвестно).
     private static final UUID MESSAGE_STREAM = UUID.fromString("df21fe2c-2515-4fdb-8886-f12c4d67927c");
     private static final Map<String, Long> STREAM_TRIED = new ConcurrentHashMap<>();
-    private static final Map<String, String> STREAM_INFO = new ConcurrentHashMap<>();
     private static final long STREAM_MS = 8000;
     private static volatile boolean streamBusy;
     private static final Map<String, int[]> PARTS = new ConcurrentHashMap<>();      // левый, правый, футляр; -1 — неизвестно
@@ -178,12 +157,6 @@ final class BluetoothBattery {
         PARTS.remove(address);
         TRIED.remove(address);
         STREAM_TRIED.remove(address);
-    }
-
-    /** Что наушники прислали по потоку сообщений в последний раз (для разбора неизвестных наушников). */
-    static String streamInfo(String address) {
-        String s = STREAM_INFO.get(address);
-        return s == null ? "-" : s;
     }
 
     /**
@@ -209,7 +182,6 @@ final class BluetoothBattery {
                 final Runnable kill = new Runnable() {
                     @Override public void run() { try { if (sock[0] != null) sock[0].close(); } catch (Exception ignored) {} }
                 };
-                StringBuilder log = new StringBuilder();
                 try {
                     sock[0] = d.createInsecureRfcommSocketToServiceRecord(MESSAGE_STREAM);
                     main.postDelayed(kill, 15000);              // подключение не отвечает — закрываем
@@ -223,18 +195,14 @@ final class BluetoothBattery {
                             int n = in.read(acc, len, acc.length - len);
                             if (n < 0) break;
                             len += n;
-                            if (parseStream(acc, len, address, log)) break;
+                            if (parseStream(acc, len, address)) break;
                         } else Thread.sleep(100);
                     }
-                    if (log.length() == 0) log.append("тихо");
-                } catch (Exception e) {
-                    String m = e.getMessage();
-                    log.append("ошибка ").append(m == null ? e.getClass().getSimpleName() : m.substring(0, Math.min(18, m.length())));
+                } catch (Exception ignored) {
                 } finally {
                     main.removeCallbacks(kill);
                     kill.run();
                     streamBusy = false;
-                    STREAM_INFO.put(address, log.toString());
                     main.post(done);
                 }
             }
@@ -242,32 +210,22 @@ final class BluetoothBattery {
     }
 
     /** Разбирает накопленные сообщения; true, если среди них найден заряд. */
-    private static boolean parseStream(byte[] b, int n, String address, StringBuilder log) {
-        log.setLength(0);
+    private static boolean parseStream(byte[] b, int n, String address) {
         boolean found = false;
         int i = 0;
         while (i + 4 <= n) {
             int group = b[i] & 0xFF, code = b[i + 1] & 0xFF, len = ((b[i + 2] & 0xFF) << 8) | (b[i + 3] & 0xFF);
             if (i + 4 + len > n) break;
-            log.append('g').append(group).append('c').append(code);
             if (group == 3 && code == 3 && len >= 3) {          // заряд: левый, правый, футляр
                 int l = b[i + 4] & 0x7F, r = b[i + 5] & 0x7F, cs = b[i + 6] & 0x7F;
-                log.append('=').append(l).append(',').append(r).append(',').append(cs);
                 int level = l <= 100 && r <= 100 ? Math.min(l, r) : l <= 100 ? l : r <= 100 ? r : cs <= 100 ? cs : -1;
                 PARTS.put(address, new int[]{l <= 100 ? l : -1, r <= 100 ? r : -1, cs <= 100 ? cs : -1});
                 if (level >= 0) put(address, level); else LEVEL.remove(address);
                 found = true;
             }
-            log.append(' ');
             i += 4 + len;
         }
         return found;
-    }
-
-    private static String hex(byte[] b, int max) {
-        StringBuilder s = new StringBuilder();
-        for (int i = 0; i < b.length && i < max; i++) s.append(String.format("%02x", b[i] & 0xFF));
-        return s.toString();
     }
 
     /** Последний известный заряд в процентах или -1. */

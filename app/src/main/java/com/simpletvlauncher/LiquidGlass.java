@@ -65,12 +65,16 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
     private long last;
 
     /** Подключить стекло к окну экрана или диалога. Видно оно только при включённых анимациях. */
-    static LiquidGlass watch(Window w) {
+    static LiquidGlass watch(Window w) { return watch(w, false); }
+
+    /** dialog = окно меню или диалога: там фокус сразу ставят на выбранный пункт, и стекло не должно бежать к нему с первого. */
+    static LiquidGlass watch(Window w, boolean dialog) {
         ViewGroup host = (ViewGroup) w.getDecorView();
         // при recreate() Android оставляет прежнее окно: без этого пластины копились бы друг на друге и стекло «пересвечивалось»
         Object old = host.getTag(R.id.liquid_glass);
         if (old instanceof LiquidGlass) ((LiquidGlass) old).detach();
         LiquidGlass g = new LiquidGlass(host);
+        g.settleOnOpen = dialog;
         host.setTag(R.id.liquid_glass, g);
         host.getOverlay().add(g);
         host.getViewTreeObserver().addOnPreDrawListener(g);
@@ -109,7 +113,7 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
 
     private void follow() {
         View f = UI.tvos && !held ? host.findFocus() : null;
-        if (!(f instanceof GlassView) || f.getWidth() == 0 || f.getAlpha() == 0f || !f.isShown()) {
+        if (!(f instanceof GlassView) || f.getWidth() == 0 || f.getAlpha() < 0.5f || !f.isShown()) {
             fadeOut();
             return;
         }
@@ -121,14 +125,22 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         g.getLocationInWindow(at);
         float x = at[0] + (w / 2f + g.focusOffset()) * g.getScaleX(), y = at[1] + h * g.getScaleY() / 2f;
         boolean snapShape = g.instantFocus || !shown;
+        // экран только что открылся, и фокус сразу переставили на нужный пункт (выбранное значение, меню): стекло не бежит, а проявляется на месте
+        boolean settle = settleOnOpen && shown && g != target && !g.instantFocus && android.os.SystemClock.uptimeMillis() - shownAt < SETTLE_MS;
+        if (settle) snapShape = true;
         if (g.instantFocus) {
-            stop(); offX = offY = 0; shown = true;
+            stop(); offX = offY = 0; shown = true; shownAt = android.os.SystemClock.uptimeMillis();
             animate().cancel(); setAlpha(1f);
         } else if (!shown) {            // первое появление — сразу на месте, только проявляется
             stop();
             offX = offY = 0;
             shown = true;
+            shownAt = android.os.SystemClock.uptimeMillis();
             animate().cancel();
+            animate().alpha(1f).setDuration(FADE_IN).start();
+        } else if (settle) {
+            stop(); offX = offY = 0;
+            animate().cancel(); setAlpha(0f);
             animate().alpha(1f).setDuration(FADE_IN).start();
         } else if (g != target) {       // выделение перешло дальше: скорость пружины сохраняется
             // Начинаем с текущей позиции стекла, даже если новый элемент меньше или находится далеко.
@@ -145,8 +157,20 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         targetLeft = g.getLeft();
         targetTop = g.getTop();
         setTargetShape(w * scale, h * scale, Math.min(g.radius, Math.min(w, h) / 2f) * scale, snapShape);
+        spanL = spanR = Float.NaN;
+        if (g.clipSpan != null && g.getParent() instanceof View) {      // у плитки ленты стекло не выходит за окно ленты
+            ((View) g.getParent()).getLocationInWindow(at);
+            spanL = at[0] + g.clipSpan[0];
+            spanR = at[0] + g.clipSpan[1];
+            fadeIn = g.clipSpan.length > 2 ? g.clipSpan[2] : 0f;
+        }
         placeOverlay(x, y);
     }
+
+    private static final long SETTLE_MS = 600;
+    private long shownAt;
+    private boolean settleOnOpen;
+    private float spanL = Float.NaN, spanR = Float.NaN, edgeFade = 1f, fadeIn;
 
     private void setTargetShape(float w, float h, float r, boolean snap) {
         if (w == targetWidth && h == targetHeight && r == targetRadius && (!snap || shapeProgress == 1f)) return;
@@ -203,7 +227,24 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         cy = y + offY;
         setTranslationX(cx - getWidth() / 2f);
         setTranslationY(cy - getHeight() / 2f);
+        float ef = 1f;
+        if (!Float.isNaN(spanL) && width > 0) {       // у края ленты стекло растворяется вместе с плиткой, а не обрезается
+            // как только стекло хоть чуть заходит за край окна ленты, оно быстро гаснет: к четверти ширины за краем его уже не видно
+            float over = Math.max(0f, Math.max(cx + width / 2f - (spanR - fadeIn), (spanL + fadeIn) - (cx - width / 2f))) / (0.25f * width);
+            ef = Math.max(0f, 1f - over);
+            ef = ef * ef * (3f - 2f * ef);
+        }
+        if (Math.abs(ef - edgeFade) > 0.01f) { edgeFade = ef; invalidate(); }
+        if (Float.isNaN(spanL)) { if (getClipBounds() != null) setClipBounds(null); }
+        else {
+            float tx = getTranslationX();
+            if (clipRect == null) clipRect = new android.graphics.Rect();
+            clipRect.set(Math.round(spanL - tx), -100000, Math.round(spanR - tx), 100000);
+            setClipBounds(clipRect);
+        }
     }
+
+    private android.graphics.Rect clipRect;
 
     private void start() {
         damping = dampingFor(Math.hypot(offX, offY));
@@ -307,6 +348,14 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
     }
 
     @Override protected void onDraw(Canvas c) {
+        if (edgeFade < 0.99f) {
+            int sv = c.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(255 * edgeFade));
+            drawPlate(c);
+            c.restoreToCount(sv);
+        } else drawPlate(c);
+    }
+
+    private void drawPlate(Canvas c) {
         float left = (getWidth() - width) / 2f, top = (getHeight() - height) / 2f;
         box.set(left, top, left + width, top + height);
         float gradientTop = top - inset, gradientHeight = height + 2 * inset;

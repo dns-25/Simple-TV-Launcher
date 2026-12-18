@@ -404,7 +404,7 @@ public class ManageActivity extends ScreenActivity {
         final List<AppRepo.AppItem> lst = AppRepo.favFirst(all, prefs);
         final Set<String> menuHidden = prefs.menuHidden();
         final boolean menu = !favMode && !hideMode;
-        if (menu) lst.removeIf(a -> menuHidden.contains(a.pkg));
+        if (menu) for (int q = lst.size() - 1; q >= 0; q--) if (menuHidden.contains(lst.get(q).pkg)) lst.remove(q);
         final int visibleCount = lst.size();
         boolean hasHidden = menu && visibleCount < all.size();
         if (menu && hiddenExpanded) {
@@ -681,7 +681,7 @@ public class ManageActivity extends ScreenActivity {
             centerNext = true;
         } else {
             List<AppRepo.AppItem> visible = AppRepo.favFirst(all, prefs);
-            visible.removeIf(item -> hidden.contains(item.pkg));
+            for (int q = visible.size() - 1; q >= 0; q--) if (hidden.contains(visible.get(q).pkg)) visible.remove(q);
             for (int i = 0; i < visible.size(); i++) if (visible.get(i).pkg.equals(a.pkg)) {
                 focus = i + 1 < visible.size() ? visible.get(i + 1).pkg : i > 0 ? visible.get(i - 1).pkg : "@hidden";
                 break;

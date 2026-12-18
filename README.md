@@ -20,7 +20,7 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 <img width="1920" height="1080" alt="photo_9_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/ec2aaceb-6579-4fc5-a386-59ba31de55d1" />
 </details>
 
-**Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772)
+**Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [How to Install](#how-to-install) · [Known issues](#known-issues)
 
 ## Features
 
@@ -31,6 +31,7 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 
 ### Customization
 - A configurable grid: banner or square-icon tiles, tile size from Auto to Huge, up to 15 square icons per row, grid position (top / center / bottom), fit-width or centered alignment, names and labels on the left / center / right, optionally no panel behind apps
+- "Endless row" mode: all apps in a single row that scrolls sideways inside a motionless glass panel, with arrows showing that more apps are hidden on the left or right
 - Move tiles around, sort them back alphabetically, hide apps from the home screen or independently from "All apps", move apps to the top of the list and give them custom names; batch hiding and moving to the top are supported
 - Show or hide the date, the selected app name (with adjustable size), category labels, the weather widget and the top capsule buttons (search, input source, VPN, Bluetooth, network, "All apps", launcher and system settings)
 - The bottom panel buttons can be moved to the top capsule
@@ -191,7 +192,10 @@ Seen on some televisions (Xiaomi Mi TV A2 4K, for example). In the **Design** se
 A box connected over HDMI with CEC enabled may grab the screen after the TV has started. In **System settings** enable **Bring the launcher back after a restart** or **Switch again after a restart**.
 
 ### 7. Error when switching HDMI on HyperOS (Xiaomi)
-Version 2.0.4 adds more ways to switch inputs, but they have not been verified on HyperOS yet. If the error is still there, please report your TV model in [Issues](https://github.com/dns-25/Simple-TV-Launcher/issues).
+Version 2.1 switches ports on Xiaomi TVs with the same call as the per-port HDMI apps (the launcher's own input menu appears when the system one cannot be opened). It has not been verified on real HyperOS hardware yet. If the error is still there, please report your TV model in [Issues](https://github.com/dns-25/Simple-TV-Launcher/issues).
+
+### 8. Volume changes by 2 steps per press (TCL, Android 11)
+On some TCL televisions the volume jumps by two steps per press while the accessibility service is on (the system handles the key twice when a service filters key events). In **System settings** turn on **Fix the double volume step**. If that does not help, turn the accessibility service off: the Home button will still open the launcher if Simple TV Launcher is the default one. The **Home button opens Simple TV Launcher** switch works independently of the autostart option.
 
 </details>
 
@@ -226,7 +230,7 @@ keyPassword=...
 
 Never commit this file or any `.jks` file (they are listed in `.gitignore`).
 
-Tested on RockTek G2, Mecool KM2 Deluxe, Xiaomi TV A Pro 2026, Philips 50PUS8506/60. minSdk 24.
+Tested on RockTek G2, Mecool KM2 Deluxe, Xiaomi TV A Pro 2026, Philips 50PUS8506/60. minSdk 23 (Android 6.0+).
 
 </details>
 

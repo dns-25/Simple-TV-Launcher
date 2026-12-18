@@ -17,6 +17,20 @@ final class Inputs {
         Entry(String id, String port, String label, int kind) { this.id = id; this.port = port; this.label = label; this.kind = kind; }
     }
 
+    private static final String FAKE = "xiaomi:";
+
+    /**
+     * Список для меню источников. Если Xiaomi не отдаёт входы приложениям, показываем HDMI 1–4: их плеер внешних источников
+     * принимает и без списка (как приложения «HDMI 1…3»).
+     */
+    static List<Entry> listForMenu(Context c) {
+        List<Entry> res = list(c);
+        if (res.isEmpty() && xiaomi()) {
+            for (int n = 1; n <= 4; n++) res.add(new Entry(FAKE + n, FAKE + n, "HDMI " + n, Icons.SRC_HDMI));
+        }
+        return res;
+    }
+
     /** Вызывать с главного или фонового потока; пустой список, если входов нет (приставка). */
     static List<Entry> list(Context c) {
         List<Entry> res = new ArrayList<>();
@@ -46,7 +60,7 @@ final class Inputs {
                     boolean av = kind == Icons.SRC_AV || kind == Icons.SRC_SVIDEO || kind == Icons.SRC_COMPONENT
                             || kind == Icons.SRC_VGA || kind == Icons.SRC_DVI || kind == Icons.SRC_SCART;
                     if (!hdmi && !av) continue;            // только HDMI и AV: без антенны, USB и прочих служебных входов
-                    try { if (i.isHidden(c)) continue; } catch (Throwable ignored) {}        // скрытые в настройках ТВ входы
+                    try { if (android.os.Build.VERSION.SDK_INT >= 24 && i.isHidden(c)) continue; } catch (Throwable ignored) {}        // скрытые в настройках ТВ входы
                     if (av) {                                // разъёмы AV, которых у телевизора по факту нет, система тоже перечисляет
                         try { if (tm.getInputState(i.getId()) == android.media.tv.TvInputManager.INPUT_STATE_DISCONNECTED) continue; } catch (Throwable ignored) {}
                     }
@@ -76,6 +90,76 @@ final class Inputs {
             }
         } catch (Throwable ignored) {}
         return res;
+    }
+
+    /**
+     * Экраны входов разных прошивок, которым запрос на переключение нужно адресовать прямо: пакет и класс.
+     * Список вызовов взят из того, чем пользуются другие лаунчеры на этих телевизорах.
+     */
+    private static final String[][] INPUT_SCREENS = {
+            {"com.fengmi.tvinput", "com.fengmi.tvinput.MainActivity"},
+            {"com.mediatek.wwtv.tvcenter", "com.mediatek.wwtv.tvcenter.nav.TurnkeyUiMainActivity"},
+            {"com.mitv.livetv", "com.mitv.livetv.nav.TurnkeyUiMainActivity"},
+            {"com.mediatek.wwtv.tvcenter", "com.mitv.livetv.nav.TurnkeyUiMainActivity"},
+            {"com.android.tv", "com.android.tv.MainActivity"},
+            {"com.google.android.tv", "com.google.android.tv.MainActivity"},
+    };
+
+    static boolean xiaomi() { return "xiaomi".equalsIgnoreCase(android.os.Build.MANUFACTURER) || hyperOs(); }
+
+    static boolean hyperOs() {
+        try {
+            Object v = Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "ro.mi.os.version.name");
+            return v != null && !((String) v).isEmpty();
+        } catch (Throwable ignored) { return false; }
+    }
+
+    /**
+     * Переключает телевизор на вход; false — ни один способ не запустился. На Xiaomi сначала идут их собственные вызовы:
+     * обычный запрос Android там может открыть экран с ошибкой. На остальных — наоборот, сначала обычный запрос.
+     */
+    static boolean open(Context c, String id, int extraFlags) {
+        final int flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK | extraFlags;
+        android.net.Uri uri = null;
+        try { uri = android.media.tv.TvContract.buildChannelUriForPassthroughInput(id); } catch (Throwable ignored) {}
+        if (uri == null) return false;
+        android.content.Intent plain = new android.content.Intent(android.content.Intent.ACTION_VIEW, uri).addFlags(flags);
+        boolean xiaomi = xiaomi();
+        if (!xiaomi && start(c, plain)) return true;
+        int code = xiaomiCode(c, id);
+        if (code != 0) {
+            // так же, как приложения «HDMI 1…3» для Xiaomi: плееру внешних источников адрес указан прямо (компонент), с теми же флагами
+            final int xf = flags | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS | android.content.Intent.FLAG_ACTIVITY_NO_HISTORY
+                    | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK;
+            if (start(c, new android.content.Intent("com.xiaomi.mitv.tvplayer.EXTSRC_PLAY")
+                    .setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.ExternalSourceActivity").putExtra("input", code).addFlags(xf))) return true;
+            if (start(c, new android.content.Intent("com.xiaomi.mitv.tvplayer.EXTSRC_PLAY").putExtra("input", code).addFlags(flags))) return true;
+        }
+        for (String[] s : INPUT_SCREENS)
+            if (start(c, new android.content.Intent(plain).setClassName(s[0], s[1]))) return true;
+        return xiaomi && start(c, plain);
+    }
+
+    private static boolean start(Context c, android.content.Intent i) {
+        try {
+            c.startActivity(i);
+            return true;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    /** Номер входа для плеера внешних источников Xiaomi: HDMI 1–4 → 23–26, AV → 2; 0 — не знаем. */
+    private static int xiaomiCode(Context c, String id) {
+        if (id != null && id.startsWith(FAKE)) {        // вход из запасного списка: номер порта записан в самом идентификаторе
+            try { return 22 + Integer.parseInt(id.substring(FAKE.length())); } catch (Throwable ignored) { return 0; }
+        }
+        for (Entry e : list(c)) {
+            if (!id.equals(e.id) && !id.equals(e.port)) continue;
+            if (e.kind == Icons.SRC_AV) return 2;
+            int n = e.kind == Icons.SRC_HDMI ? portNumber(e.label, e.port) : 0;
+            return n >= 1 && n <= 4 ? 22 + n : 0;
+        }
+        return 0;
     }
 
     /** Номер в названии («HDMI 2» → 2); нет — число в конце идентификатора («…/HW5» → 5); иначе в конец списка. */
@@ -109,7 +193,7 @@ final class Inputs {
     private static String rawLabel(Context c, android.media.tv.TvInputInfo in) {
         CharSequence cs = null;
         // у HDMI имя, заданное пользователем в настройках ТВ, игнорируем — нужен системный «HDMI N»
-        if (in.getType() != android.media.tv.TvInputInfo.TYPE_HDMI) { try { cs = in.loadCustomLabel(c); } catch (Throwable ignored) {} }
+        if (in.getType() != android.media.tv.TvInputInfo.TYPE_HDMI) { try { if (android.os.Build.VERSION.SDK_INT >= 24) cs = in.loadCustomLabel(c); } catch (Throwable ignored) {} }
         if (cs == null || cs.length() == 0) { try { cs = in.loadLabel(c); } catch (Throwable ignored) {} }
         String s = cs == null ? "" : cs.toString().trim();
         return s.equalsIgnoreCase("null") ? "" : s;

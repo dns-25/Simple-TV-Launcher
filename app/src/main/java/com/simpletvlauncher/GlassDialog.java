@@ -551,7 +551,7 @@ public class GlassDialog extends Dialog {
             w.setLayout(Math.round(widthRef * s) + 2 * pad, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.CENTER);
             w.setDimAmount(0.30f);
-            LiquidGlass.watch(w);
+            LiquidGlass.watch(w, true);
         }
         return d;
     }

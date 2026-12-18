@@ -132,7 +132,20 @@ public class HomeKeyService extends AccessibilityService {
     @Override protected boolean onKeyEvent(KeyEvent e) {
         Wake.cancelRepeat();        // пользователь взял пульт — повторно вход не переключаем
         Wake.cancelHomeReturn();    // и лаунчер поверх открытого не выводим
-        if (e.getKeyCode() != KeyEvent.KEYCODE_HOME) { if (polling) setPolling(false); return false; }      // пользователь сам взялся за пульт — не мешаем
+        int key = e.getKeyCode();
+        // На некоторых прошивках (TCL, Android 11) клавиша громкости, пройдя через фильтр спецвозможностей, обрабатывается дважды.
+        // По желанию пользователя громкость меняем сами, ровно на один шаг за событие, а системе клавишу не отдаём.
+        if ((key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN) && new Prefs(this).volFix()) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                try {
+                    android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                    am.adjustSuggestedStreamVolume(key == KeyEvent.KEYCODE_VOLUME_UP ? android.media.AudioManager.ADJUST_RAISE : android.media.AudioManager.ADJUST_LOWER,
+                            android.media.AudioManager.USE_DEFAULT_STREAM_TYPE, android.media.AudioManager.FLAG_SHOW_UI);
+                } catch (Throwable ignored) { return false; }
+            }
+            return true;
+        }
+        if (key != KeyEvent.KEYCODE_HOME) { if (polling) setPolling(false); return false; }      // пользователь сам взялся за пульт — не мешаем
         if (!new Prefs(this).homeKey()) return false;         // перехват «Домой» выключен в настройках
         // рабочий стол уже на экране — выбор переносится сразу при нажатии, без запуска через систему (он запаздывает)
         if (e.getAction() == KeyEvent.ACTION_DOWN) {

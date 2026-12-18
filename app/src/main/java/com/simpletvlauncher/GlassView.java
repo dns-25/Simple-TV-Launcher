@@ -78,6 +78,7 @@ public class GlassView extends View {
 
     /** Строку списка несут при перемещении: вместо белой таблетки — жёлтая обводка. */
     boolean carry;
+    float[] clipSpan;                 // окно ленты (координаты родителя): стекло фокуса tvOS за него не выходит
 
     /** Сплошная белая таблетка в фокусе; с анимациями tvOS вместо неё стекло. */
     boolean solid() { return solidFocus && !UI.tvos; }

@@ -133,6 +133,10 @@ public class Prefs {
     public boolean homeKey() { return sp.getBoolean("homeKey", true); }
     public void setHomeKey(boolean v) { sp.edit().putBoolean("homeKey", v).apply(); }
     /** Открывать лаунчер при включении ТВ (по умолчанию да). */
+    /** Свой обработчик клавиш громкости: на прошивках, где при перехвате клавиш громкость меняется сразу на 2 шага (TCL). */
+    public boolean volFix() { return sp.getBoolean("volFix", false); }
+    public void setVolFix(boolean v) { sp.edit().putBoolean("volFix", v).apply(); }
+
     public boolean bootHome() { return sp.getBoolean("bootHome", true); }
     public void setBootHome(boolean v) { sp.edit().putBoolean("bootHome", v).apply(); }
     /** Приложение, которое запускается при включении устройства (пакет; пусто — не запускать). */
@@ -219,6 +223,10 @@ public class Prefs {
     public int glass() { int v = sp.getInt("glassFx", 0); return v == 2 ? 0 : v == 1 ? 2 : 1; }
     public void setGlass(int v) { sp.edit().putInt("glassFx", GLASS_STORED[v]).apply(); }
     /** Переход по кругу внутри ряда: с последней плитки вправо — на первую, с первой влево — на последнюю. */
+    /** «Бесконечная лента»: приложения в один ряд с горизонтальной прокруткой внутри неподвижной матовой панели. */
+    public boolean strip() { return sp.getBoolean("strip", false); }
+    public void setStrip(boolean v) { sp.edit().putBoolean("strip", v).apply(); }
+
     public boolean cycle() { return sp.getBoolean("cycle", false); }
     public void setCycle(boolean v) { sp.edit().putBoolean("cycle", v).apply(); }
     /** В контекстном меню приложения напротив названия пишется его версия. */

@@ -69,13 +69,7 @@ final class Wake {
     }
 
     private static boolean switchTo(Context c, String id, int extraFlags) {
-        try {
-            c.startActivity(new Intent(Intent.ACTION_VIEW, android.media.tv.TvContract.buildChannelUriForPassthroughInput(id))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | extraFlags));
-            return true;
-        } catch (Throwable t) {
-            return false;
-        }
+        return Inputs.open(c, id, extraFlags);
     }
 
     private static final Handler REPEAT = new Handler(Looper.getMainLooper());
