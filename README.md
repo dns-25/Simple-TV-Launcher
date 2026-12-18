@@ -18,6 +18,9 @@ A lightweight tvOS-style Android TV launcher with a frosted-glass look: app tile
 <img width="1920" height="1080" alt="photo_7_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/10f5dbf4-75b2-475e-ae87-c7f4a16534d4" />
 <img width="1920" height="1080" alt="photo_8_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/62825014-bfab-4925-b096-0b91cf0dc675" />
 <img width="1920" height="1080" alt="photo_9_2026-11-20_23-49-10" src="https://github.com/user-attachments/assets/ec2aaceb-6579-4fc5-a386-59ba31de55d1" />
+
+<hr>
+
 </details>
 
 **Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [How to Install](#how-to-install) · [Known issues](#known-issues)
@@ -72,6 +75,8 @@ The widget expands for long city names. The first line shows "Feels like −22 �
 ### Backup and languages
 - Backups with a clear description of what each saved version contains, restore, and a reset to factory settings
 - Russian, Ukrainian and English UI (follows the system language or can be chosen manually), 12/24-hour clock
+
+<hr>
 
 </details>
 
@@ -142,6 +147,8 @@ Press Home. If Simple TV Launcher opens, you are done. If the screen stays black
 ### Updating
 Install the new apk over the old one in any of these ways; your settings are kept. To check for a new version: **System settings** → **Check for updates**.
 
+<hr>
+
 </details>
 
 <details>
@@ -191,12 +198,16 @@ Version 2.1 switches ports on Xiaomi TVs with the same call as the per-port HDMI
 ### 8. Volume changes by 2 steps per press (TCL, Android 11)
 On some TCL televisions the volume jumps by two steps per press while the accessibility service is on (the system handles the key twice when a service filters key events). In **System settings** turn on **Fix the double volume step**. If that does not help, turn the accessibility service off: the Home button will still open the launcher if Simple TV Launcher is the default one. The **Home button opens Simple TV Launcher** switch works independently of the autostart option.
 
+<hr>
+
 </details>
 
 <details>
 <summary><b>Wallpapers</b></summary>
 
 A [wallpaper pack on Google Drive](https://drive.google.com/file/d/1ou_BwechTGbiR9tA5E9WUOuZsPeq6Zew/) for the home screen. Their color and texture shape the look of the whole launcher, so try them together with blur, dimming and saturation. Video backgrounds can be found, for example, [here](https://ihaqdonate.com/resources/backgrounds); converting them to mp4 keeps them small and makes sure the launcher picks them up. Just put wallpapers and video backgrounds into internal storage and the app will find them.
+
+<hr>
 
 </details>
 
@@ -221,6 +232,8 @@ keyPassword=...
 Never commit this file or any `.jks` file (they are listed in `.gitignore`).
 
 Tested on RockTek G2, Mecool KM2 Deluxe, Xiaomi TV A Pro 2026, Philips 50PUS8506/60. minSdk 23 (Android 6.0+).
+
+<hr>
 
 </details>
 

@@ -78,6 +78,7 @@ public class GlassView extends View {
 
     /** Строку списка несут при перемещении: вместо белой таблетки — жёлтая обводка. */
     boolean carry;
+    boolean lookFocused;              // меню открыто поверх этой кнопки: фокус ушёл в меню, а подложка под кнопкой осталась, значок должен остаться тёмным
     float[] clipSpan;                 // окно ленты (координаты родителя): стекло фокуса tvOS за него не выходит
 
     /** Сплошная белая таблетка в фокусе; с анимациями tvOS вместо неё стекло. */
@@ -303,7 +304,7 @@ public class GlassView extends View {
     protected void drawContent(Canvas c) {
         if (painter != null) { painter.paint(c, this); return; }
         // в фокусе таблетка белая, а содержимое тёмное
-        boolean dk = isFocused() && (material ? pill() : !UI.tvos && (solidFocus || plain));
+        boolean dk = (isFocused() || lookFocused) && (material ? pill() : !UI.tvos && (solidFocus || plain));
         int w = getWidth(), h = getHeight();
         int ic = isSelected() ? 0xFFFFC53D : dk ? ColorUtil.alpha(0xFF1B1B22, android.graphics.Color.alpha(iconColor) >= 0xF0 ? 255 : 120) : iconColor;
         if (left) {

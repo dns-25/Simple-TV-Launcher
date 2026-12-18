@@ -363,7 +363,8 @@ public class MainActivity extends Activity {
         content = new FrameLayout(this) {
             @Override protected boolean drawChild(android.graphics.Canvas c, View child, long time) {
                 // плитки ленты и их подсветка не выходят за матовую панель; плитка у края к тому же быстро гаснет (см. stripFade), так что срез не виден
-                if (stripClip && (child instanceof AppTile || child == hlGrid || child == hlGridR)) {
+                // подсветка hlGrid общая с нижними кнопками: в слой ленты она попадает, только когда фокус на плитке
+                if (stripClip && (child instanceof AppTile || ((child == hlGrid || child == hlGridR) && getCurrentFocus() instanceof AppTile))) {
                     // вся лента рисуется в ОДИН слой, и на краях панели он растворяется градиентом (слой на каждую плитку был бы слишком тяжёл)
                     if (stripLayer < 0) {
                         stripLayer = c.save();
@@ -1798,8 +1799,17 @@ public class MainActivity extends Activity {
      * Меню плитки и значка рисуется в окне самого рабочего стола, а не отдельным системным окном:
      * на части телевизоров (Artel, Android 9) отдельное окно не появлялось, и экран выглядел зависшим.
      */
+    private GlassView lookView;
+    private void clearLook() {
+        if (lookView != null) { lookView.lookFocused = false; lookView.invalidate(); lookView = null; }
+    }
+
     private void showOver(GlassDialog d, String note) {
         d.setTitleNote(note);
+        clearLook();
+        View fv = getCurrentFocus();
+        if (fv instanceof GlassView) { lookView = (GlassView) fv; lookView.lookFocused = true; lookView.invalidate(); }
+        d.setOnDismissListener(x -> clearLook());
         dialog = d;
         d.showDimmed(this);
     }
@@ -1896,7 +1906,7 @@ public class MainActivity extends Activity {
             movingTile.focusScale = 1.08f;
             movingTile.applyFocusScale();
         }
-        for (HighlightView hv : hls()) hv.tint = 0xFFFFFFFF;
+        for (HighlightView hv : hls()) { hv.tint = 0xFFFFFFFF; hv.settle(); }
         liquid.setAccent(0);
         if (movingTile != null) AppRepo.saveOrder(prefs, visible);
         sig = sigOf();
@@ -2079,6 +2089,8 @@ public class MainActivity extends Activity {
     private void moveHighlight(final View v) {
         RectF r = slots.get(v);
         if (r == null) return;
+        // недоигравший переезд рамки (glide) иначе после остановки перетащит её на старое место
+        for (HighlightView hv : hls()) { android.animation.Animator old = sliding.remove(hv); if (old != null) old.cancel(); }
         if (!v.isLaidOut()) {        // при запуске фокус ставится раньше, чем плитки размещены: подсветку покажем, когда будет готово
             for (HighlightView hv : hls()) hv.hide();
             v.post(() -> { if (v.hasFocus() && v.isLaidOut()) moveHighlight(v); });
