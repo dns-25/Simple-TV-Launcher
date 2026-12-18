@@ -214,9 +214,9 @@ public class SettingsActivity extends ScreenActivity {
         row(L.t("Клиент для VPN"), () -> vpnLabel(), this::askVpn);
         row(L.t("Приложение для поиска"), () -> searchLabel(), this::askSearch);
         divider();
-        row(L.t("Скрыть сразу несколько приложений с главного экрана"), () -> String.valueOf(prefs.hidden().size()), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("hide", true)));
+        row(L.t("Скрыть сразу несколько приложений с главного экрана"), () -> prefs.hidden().size() + L.t(" скрыто"), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("hide", true)));
         row(L.t("Вернуть все скрытые приложения на главный экран"), () -> prefs.hidden().size() + L.t(" скрыто"), this::askShowAll);
-        row(L.t("Поднять сразу несколько приложений вверх списка (в меню «Все приложения»)"), () -> String.valueOf(prefs.favs().size()), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("fav", true)));
+        row(L.t("Поднять сразу несколько приложений вверх списка (в меню «Все приложения»)"), () -> prefs.favs().size() + L.t(" поднято"), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("fav", true)));
         toggle(L.t("Открывать приложения сразу вместо отображения контекстного меню (в меню «Все приложения»)"), prefs::oneTap, prefs::setOneTap);
         divider();
         toggle(L.t("Показывать версию приложения напротив названия (в контекстном меню)"), prefs::showAppVersion, prefs::setShowAppVersion);

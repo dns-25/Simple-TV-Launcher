@@ -7,6 +7,7 @@
 [" мм"," mm"," мм"],
 [" мм рт. ст."," mmHg"," мм рт. ст."],
 [" скрыто"," hidden"," приховано"],
+[" поднято"," moved to top"," піднято"],
 [": нет связи с сервером. Выберите другой источник погоды в настройках",": no connection to the server. Choose another weather source in settings",": немає зв’язку із сервером. Виберіть інше джерело погоди в налаштуваннях"],
 ["•  ADB App Control — вариант для ПК.","•  ADB App Control — for PC.","•  ADB App Control — варіант для ПК."],
 ["•  atvTools — вариант для смартфона;\n","•  atvTools — for smartphone;\n","•  atvTools — варіант для смартфона;\n"],

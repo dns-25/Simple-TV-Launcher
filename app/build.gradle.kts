@@ -51,7 +51,7 @@ android {
         minSdk = 23
         vectorDrawables.generatedDensities()
         targetSdk = 34
-        versionCode = 78
+        versionCode = 79
         versionName = "2.1"
     }
 
