@@ -223,6 +223,7 @@ public final class Bg {
      */
     public static synchronized boolean wpNext(Context ctx, Prefs pr) {
         Context c = ctx.getApplicationContext();
+        if (!pr.wpProvider().isEmpty()) return AerialCatalog.rotate(c, pr);       // видео из каталога Aerial
         if (pr.wpOnline() >= 0) return Wallhaven.rotate(c, pr);
         String bucket = pr.wpBucket();
         if (bucket.isEmpty()) return false;

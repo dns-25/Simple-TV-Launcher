@@ -42,6 +42,7 @@ final class Update {
         toast(a, "Проверяю наличие обновлений…");
         new Thread(() -> {
             String version = null, url = null, text = "";
+            int build = 0;
             try {
                 ByteArrayOutputStream body = new ByteArrayOutputStream();
                 try (InputStream in = open(LATEST).getInputStream()) { copy(in, body); }
@@ -51,15 +52,35 @@ final class Update {
                 JSONArray assets = release.getJSONArray("assets");
                 for (int i = 0; i < assets.length(); i++) {
                     JSONObject file = assets.getJSONObject(i);
-                    if (file.getString("name").endsWith(".apk")) url = file.getString("browser_download_url");
+                    if (file.getString("name").endsWith(".apk")) {
+                        url = file.getString("browser_download_url");
+                        // номер сборки стоит в имени файла после версии: SimpleTVLauncher_2.2_build85.apk
+                        java.util.regex.Matcher bm = java.util.regex.Pattern.compile("build(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(file.getString("name"));
+                        build = bm.find() ? Integer.parseInt(bm.group(1)) : 0;
+                    }
                 }
             } catch (Exception ignored) {}
             final String latest = version, apk = url, body = text;
+            final int latestBuild = build;
             MAIN.post(() -> {
                 busy = false;
                 if (a.isFinishing() || a.isDestroyed()) return;
                 String installed = "";
-                try { installed = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (Exception ignored) {}
+                long code = 0;
+                try {
+                    android.content.pm.PackageInfo pi = a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
+                    installed = pi.versionName;
+                    code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+                } catch (Exception ignored) {}
+                // та же версия, но в выпуске сборка новее: это исправление ошибок, что бы ни было написано в описании выпуска
+                boolean fix = latest != null && !newer(latest, installed) && !newer(installed, latest) && latestBuild > code;
+                if (fix && apk != null) {
+                    String[] buttons = {L.t("Скачать и установить"), L.t("Отмена")};
+                    GlassDialog.notes(a, L.t("Доступна версия ") + latest + " (" + L.t("сборка ") + latestBuild + ")", L.t("Исправление ошибок текущей версии"), buttons, i -> {
+                        if (i == 0) download(a.getApplicationContext(), apk);
+                    }).show();
+                    return;
+                }
                 if (latest == null) toast(a, NO_GITHUB);
                 else if (!newer(latest, installed)) toast(a, "Установлена последняя версия");
                 else if (apk == null) toast(a, "Не удалось скачать обновление");

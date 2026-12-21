@@ -141,6 +141,7 @@ final class Saver {
         } else if (isVideo) {
             host.hold();
             video = new VideoBg(a);
+            video.setPlaylist(wp.wpProvider().isEmpty() ? null : new AerialCatalog.Playlist(a, true));
             video.firstFrame = () -> h.post(appear);
             view.addView(video);
             video.setSource(f);
@@ -177,6 +178,7 @@ final class Saver {
         covering = view;
         host.covered();             // сначала освобождаются поверхность и декодер фона
         video = new VideoBg(a);
+        video.setPlaylist(wp.wpProvider().isEmpty() ? null : new AerialCatalog.Playlist(a, true));
         video.firstFrame = () -> h.post(appear);
         view.addView(video, 0);
         video.setSource(f);
@@ -202,7 +204,7 @@ final class Saver {
         });
         face.begin();           // минута до смены места отсчитывается с появления заставки
         // картинка, с которой заставка открылась, стоит полный интервал: смена сразу после появления выглядела мельканием
-        if ((image != null || video != null) && wp.wpActive()) h.postDelayed(rotate, wp.wpIntervalMs());
+        if ((image != null || video != null) && wp.wpTimed()) h.postDelayed(rotate, wp.wpIntervalMs());
     }
 
     /** Картинка читается в фоне. Первая проявляет всю заставку, следующие сменяют друг друга плавно. */
@@ -230,7 +232,7 @@ final class Saver {
 
     /** Срок смены вышел, пока заставка уходит: новая картинка готовится сейчас, и в следующий раз она уже на месте. */
     private void prepareNext() {
-        if (!wp.wpActive()) return;
+        if (!wp.wpTimed()) return;
         long every = wp.wpIntervalMs(), left = wp.wpLast() + every - System.currentTimeMillis();
         if (left > 0 && left <= every) return;
         final android.content.Context app = a.getApplicationContext();
@@ -240,7 +242,7 @@ final class Saver {
     // ---- автосмена картинки заставки: свои папка или тема и интервал ----
     private void schedule() {
         h.removeCallbacks(rotate);
-        if ((image == null && video == null) || !wp.wpActive()) return;
+        if ((image == null && video == null) || !wp.wpTimed()) return;
         long every = wp.wpIntervalMs(), left = wp.wpLast() + every - System.currentTimeMillis();
         h.postDelayed(rotate, left <= 0 || left > every ? 0 : left);
     }

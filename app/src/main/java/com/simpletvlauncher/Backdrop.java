@@ -11,9 +11,11 @@ import android.view.View;
 /** Snapshot of the activity under a dialog, blurred on two levels (panel: soft, buttons: stronger). */
 final class Backdrop {
     private Backdrop() {}
-    Bitmap soft, hard;
+    volatile Bitmap soft, hard;
     View decor;
     int dw, dh;
+    private int cx, cw;           // размытая часть экрана: только середина по ширине, где бывают окна (так и быстрее считать)
+    private static final float CROP_L = 0.15f, CROP_W = 0.70f;
     /** Идёт снимок окна: фон-видео рисует вместо себя свой кадр (TextureView в снимок не попадает). */
     static boolean capturing;
     private static final Paint BP = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -56,12 +58,31 @@ final class Backdrop {
         } catch (Throwable ignored) { stillSoft = null; stillHard = null; stillKey = ""; }
     }
 
+    /** Размытый кадр самого фона (без плиток) под скруглённой панелью в окне поверх рабочего стола; false — кадра ещё нет. */
+    static synchronized boolean drawStill(View v, Canvas c, float w, float h, float radius, int alpha, int screenW, int screenH) {
+        if (stillSoft == null) return false;
+        v.getLocationOnScreen(A);
+        R.set(0, 0, w, h);
+        PATH.reset();
+        PATH.addRoundRect(R, radius, radius, Path.Direction.CW);
+        int sc = c.save();
+        c.clipPath(PATH);
+        c.translate(-A[0], -A[1]);
+        BP.setAlpha(alpha);
+        c.drawBitmap(stillSoft, null, new RectF(0, 0, screenW, screenH), BP);
+        BP.setAlpha(255);
+        c.restoreToCount(sc);
+        return true;
+    }
+
     static synchronized boolean hasStill(String key) { return key.equals(stillKey) && stillSoft != null; }
 
     /** Подложка взята из готового кадра видео: тёмной вуали под стеклом нужно меньше, иначе меню выглядят непрозрачными. */
     private boolean fromStill;
+    private int layer;               // сколько окон лежит под этим (0 — под ним только рабочий стол и обои)
+    private boolean mainScreen;       // снимок сделан на главном экране (меню плиток и папки); в настройках и «Все приложения» подложка непрозрачная
 
-    int shade() { return fromStill ? 0x32000000 : 0x73000000; }
+    int shade() { return fromStill ? (mainScreen ? 0x42000000 : 0x32000000) : 0x73000000; }       // на главном экране над видеофоном вуаль гуще (0x42 вместо 0x32)
 
     static Backdrop capture(Activity a) {
         Backdrop b = new Backdrop();
@@ -73,21 +94,27 @@ final class Backdrop {
     void retake(Activity a) { captureFrom(a); }
 
     private void captureFrom(Activity a) {
-        soft = null; hard = null; decor = null; fromStill = false;
+        soft = null; hard = null; decor = null; fromStill = false; mainScreen = a instanceof MainActivity || a instanceof FolderActivity;
         try {
             View d = a.getWindow().getDecorView();
             int w = d.getWidth(), h = d.getHeight();
             if (w <= 0 || h <= 0) return;
-            BgView bg = Frost.bg != null && Frost.bg.getContext() == a ? Frost.bg : null;
-            Bitmap b = Bitmap.createBitmap(Math.max(8, w / CAP_DOWN), Math.max(8, h / CAP_DOWN), Bitmap.Config.ARGB_8888);
+            boolean folder = a instanceof FolderActivity;       // меню внутри папки: фон тот же, что у рабочего стола под ней
+            BgView bg = Frost.bg != null && (Frost.bg.getContext() == a || folder) ? Frost.bg : null;
+            cx = Math.round(w * CROP_L); cw = Math.round(w * CROP_W);
+            Bitmap b = Bitmap.createBitmap(Math.max(8, cw / CAP_DOWN), Math.max(8, h / CAP_DOWN), Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(b);
-            c.scale(b.getWidth() / (float) w, b.getHeight() / (float) h);
+            c.scale(b.getWidth() / (float) cw, b.getHeight() / (float) h);
+            c.translate(-cx, 0);
             capturing = true;
             try { d.draw(c); } finally { capturing = false; }
-            Bitmap s = smooth(blur(b, 2)), hd = smooth(blur(b, 4));     // сквозь стекло угадываются плитки, но без резких краёв
+            int lv = Math.min(3, GlassDialog.layersUnder(a) + (a instanceof FolderActivity ? 1 : 0));
+            layer = lv;
+            Bitmap s = smooth(blur(b, 2 + 2 * lv), 300), hd = smooth(blur(b, 4 + 3 * lv), 300);     // сквозь стекло угадываются плитки, но без резких краёв
             if (bg != null && bg.stillReady()) {        // цвет самого фона (кадр видео / картинка / сплошной цвет) поверх снимка
-                tint(s, stillSoft);
-                tint(hd, stillHard);
+                int ta = 135;
+                tint(s, stillSoft, CROP_L, CROP_W, ta);
+                tint(hd, stillHard, CROP_L, CROP_W, ta);
                 fromStill = true;
             }
             soft = desaturate(s);
@@ -99,21 +126,16 @@ final class Backdrop {
     private static final int CAP_DOWN = 8;
     private static final Paint TP = new Paint(Paint.FILTER_BITMAP_FLAG);
 
-    private static void tint(Bitmap dst, Bitmap color) {
+    private static void tint(Bitmap dst, Bitmap color, float fromX, float part, int alpha) {
         if (color == null) return;
-        TP.setAlpha(135);
-        new Canvas(dst).drawBitmap(color, null, new RectF(0, 0, dst.getWidth(), dst.getHeight()), TP);
+        TP.setAlpha(alpha);
+        android.graphics.Rect src = new android.graphics.Rect(Math.round(color.getWidth() * fromX), 0, Math.round(color.getWidth() * (fromX + part)), color.getHeight());
+        new Canvas(dst).drawBitmap(color, src, new RectF(0, 0, dst.getWidth(), dst.getHeight()), TP);
     }
 
     /** Меню чуть спокойнее самого фона по цвету (насыщенность как у фона). */
     private static Bitmap desaturate(Bitmap src) {
-        android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
-        cm.setSaturation(1.0f);
-        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
-        p.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
-        Bitmap out = Bitmap.createBitmap(src.getWidth(), src.getHeight(), Bitmap.Config.ARGB_8888);
-        new Canvas(out).drawBitmap(src, 0, 0, p);
-        return out;
+        return src;         // насыщенность 1,0 ничего не меняла, а копия картинки с фильтром лишний раз грузила главный поток при открытии окна
     }
     boolean has() { return soft != null && decor != null; }
 
@@ -131,7 +153,9 @@ final class Backdrop {
         int sc = c.save();
         c.clipPath(PATH);
         c.translate(B[0] - A[0], B[1] - A[1]);
-        c.drawBitmap(bm, null, new RectF(0, 0, dw, dh), BP);
+        if (!strong && fromStill && mainScreen) BP.setAlpha(242);        // на главном экране панель 95%, кнопки непрозрачные
+        c.drawBitmap(bm, null, new RectF(cx, 0, cx + cw, dh), BP);
+        BP.setAlpha(255);
         c.restoreToCount(sc);
     }
 
@@ -139,9 +163,11 @@ final class Backdrop {
      * Маленькая размытая картинка при растяжении на весь экран даёт видимые «пиксели». Поэтому её один раз увеличивают вдвое-вчетверо
      * с фильтрацией (до ~500 точек по ширине) и сглаживают ещё одним проходом: края блоков исчезают, а само размытие остаётся лёгким.
      */
-    static Bitmap smooth(Bitmap src) {
+    static Bitmap smooth(Bitmap src) { return smooth(src, 400); }
+
+    static Bitmap smooth(Bitmap src, int minW) {
         Bitmap b = src;
-        for (int k = 0; k < 2 && b.getWidth() < 400; k++) b = Bitmap.createScaledBitmap(b, b.getWidth() * 2, b.getHeight() * 2, true);
+        for (int k = 0; k < 2 && b.getWidth() < minW; k++) b = Bitmap.createScaledBitmap(b, b.getWidth() * 2, b.getHeight() * 2, true);
         if (b == src) return b;
         int w = b.getWidth(), h = b.getHeight();
         int[] px = new int[w * h];

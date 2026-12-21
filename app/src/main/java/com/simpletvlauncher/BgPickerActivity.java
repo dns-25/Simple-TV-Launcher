@@ -353,6 +353,7 @@ public class BgPickerActivity extends ScreenActivity {
         Weather.IO.execute(() -> {
             final boolean ok = saver ? Bg.setSaver(this, uri, video) : video ? Bg.setVideo(this, uri) : Bg.setImage(this, uri);
             if (ok && !saver) prefs.setBgMode(video ? 2 : 1);
+            if (ok && video) { wp().clearWpProvider(); AerialCatalog.dropNext(this, saver); }       // видео с устройства вместо онлайн-видеофона
             if (ok) wp().setWpLast(System.currentTimeMillis());      // выбрано вручную: автосмена отсчитывает интервал заново
             runOnUiThread(() -> {
                 Toast.makeText(this, ok ? L.t(saver ? "Заставка установлена" : "Фон установлен") : L.t("Не удалось прочитать файл"), Toast.LENGTH_SHORT).show();

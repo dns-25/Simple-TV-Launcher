@@ -12,6 +12,20 @@ import android.util.DisplayMetrics;
 public class ScreenActivity extends Activity {
     private String builtFor;
 
+    /** Наведение мыши выбирает элемент под курсором, как стрелки пульта (см. Hover). */
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        return MouseNav.wheel(e, this::dispatchKeyEvent, false, getWindow()) || Hover.handle(getWindow(), e) || super.dispatchGenericMotionEvent(e);
+    }
+
+    /** Правая кнопка мыши — «Назад». */
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        return MouseNav.right(e, this::dispatchKeyEvent) || super.dispatchTouchEvent(e);
+    }
+
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        return MouseNav.dup(e) || super.dispatchKeyEvent(e);
+    }
+
     private String screen() {
         DisplayMetrics m = getResources().getDisplayMetrics(), r = new DisplayMetrics();
         try { getWindowManager().getDefaultDisplay().getRealMetrics(r); } catch (Throwable t) { r = m; }

@@ -18,7 +18,7 @@ import java.util.List;
  */
 final class SnapList extends FrameLayout {
     /** Пока в списке есть что дальше, столько строк видно за выбранной: иначе нижние строки выглядят концом списка. */
-    private static final int AHEAD = 3;
+    private static final int AHEAD = 2;
     private final LinearLayout col;
     private final int margin, row;
     private int tgt;            // положение прокрутки (начало какой-нибудь строки)
@@ -51,10 +51,26 @@ final class SnapList extends FrameLayout {
         });
     }
 
+    private android.animation.ValueAnimator sa;
+
+    /** С анимациями tvOS список переезжает плавно, в такт стеклу выбора: мгновенный скачок строк уходил из-под плывущего стекла. */
+    private void go(int y) {
+        if (sa != null) { sa.cancel(); sa = null; }
+        if (!UI.tvos || !isLaidOut() || getScrollY() == y) { scrollTo(0, y); return; }
+        sa = android.animation.ValueAnimator.ofInt(getScrollY(), y);
+        sa.setDuration(240);
+        sa.setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f));
+        sa.addUpdateListener(a -> scrollTo(0, (Integer) a.getAnimatedValue()));
+        sa.start();
+    }
+
+    private boolean gliding() { return sa != null && sa.isRunning(); }
+
     /** Другой раздел: список снова с самого начала. */
     void reset() {
         first = 0;
         tgt = 0;
+        if (sa != null) { sa.cancel(); sa = null; }
         scrollTo(0, 0);
     }
 
@@ -83,7 +99,7 @@ final class SnapList extends FrameLayout {
         while (first > 0 && end - start(rows.get(first - 1)) <= h) first--;
         // у самого первого ряда — самое начало; дальше список не подрезаем под высоту содержимого, иначе верхняя строка вышла бы наполовину
         tgt = first == 0 ? 0 : start(rows.get(first));
-        scrollTo(0, tgt);
+        go(tgt);
     }
 
     @Override protected void onMeasure(int ws, int hs) {
@@ -110,12 +126,13 @@ final class SnapList extends FrameLayout {
     @Override protected void dispatchDraw(Canvas c) {
         // выделение не должно уходить от видимой области дальше чем на строку: если ушло (кадры не успевали) — список догоняет мгновенно
         View f = col.getFocusedChild();
-        if (f != null && !col.isLayoutRequested()) {
+        if (f != null && !col.isLayoutRequested() && !gliding()) {
             int sy = getScrollY();
             int off = f.getTop() < sy ? sy - f.getTop() : Math.max(0, f.getBottom() - (sy + getHeight()));
             if (off > row) snap(f);
         }
         int top = getScrollY(), lim = top + getHeight(), best = 0;
+        if (gliding()) { top = Math.min(top, tgt); lim = Math.max(getScrollY(), tgt) + getHeight(); }
         for (View v : rows()) if (v.getBottom() <= lim) best = Math.max(best, v.getBottom());
         int save = c.save();
         // по бокам запас: увеличенная выбранная строка чуть шире списка и не должна срезаться
@@ -139,6 +156,7 @@ final class SnapList extends FrameLayout {
         int max = Math.max(0, col.getHeight() - getHeight());
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_MOVE:
+                if (sa != null) { sa.cancel(); sa = null; }
                 if (!dragging && Math.abs(e.getY() - downY) > slop) dragging = true;
                 if (dragging) scrollTo(0, Math.max(0, Math.min(max, getScrollY() + Math.round(lastY - e.getY()))));
                 lastY = e.getY();

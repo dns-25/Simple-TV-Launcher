@@ -145,6 +145,7 @@ final class BluetoothBattery {
     private static final UUID MESSAGE_STREAM = UUID.fromString("df21fe2c-2515-4fdb-8886-f12c4d67927c");
     private static final Map<String, Long> STREAM_TRIED = new ConcurrentHashMap<>();
     private static final long STREAM_MS = 8000;
+    private static final java.util.Set<String> FETCHED = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private static volatile boolean streamBusy;
     private static final Map<String, int[]> PARTS = new ConcurrentHashMap<>();      // левый, правый, футляр; -1 — неизвестно
 
@@ -157,6 +158,7 @@ final class BluetoothBattery {
         PARTS.remove(address);
         TRIED.remove(address);
         STREAM_TRIED.remove(address);
+        FETCHED.remove(address);
     }
 
     /**
@@ -173,8 +175,16 @@ final class BluetoothBattery {
         boolean has = false;
         ParcelUuid[] ids = d.getUuids();
         if (ids != null) for (ParcelUuid p : ids) if (MESSAGE_STREAM.equals(p.getUuid())) has = true;
-        STREAM_TRIED.put(address, now);         // и у устройств без такой службы: повторно спрашивать систему о ней раньше чем через минуту незачем
-        if (!has) return;
+        if (!has) {
+            // сразу после первого подключения список служб устройства у системы может быть пуст или неполон (отсюда «заряд появился только со второго раза»):
+            // один раз просим систему обновить его и повторяем через 8 с; дальше — как обычно, раз в минуту
+            if (FETCHED.add(address)) {
+                try { d.fetchUuidsWithSdp(); } catch (RuntimeException ignored) {}
+                STREAM_TRIED.put(address, now - RETRY_MS + 8000);
+            } else STREAM_TRIED.put(address, now);
+            return;
+        }
+        STREAM_TRIED.put(address, now);
         streamBusy = true;
         new Thread(new Runnable() {
             @Override public void run() {

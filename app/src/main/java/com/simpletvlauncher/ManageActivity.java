@@ -38,6 +38,8 @@ public class ManageActivity extends ScreenActivity {
         favMode = getIntent().getBooleanExtra("fav", false);
         hideMode = getIntent().getBooleanExtra("hide", false);
         int W = getResources().getDisplayMetrics().widthPixels;
+        scrW = W;
+        grid = prefs.menuGrid();
 
         FrameLayout root = new FrameLayout(this);
         root.setClipChildren(false);
@@ -49,13 +51,13 @@ public class ManageActivity extends ScreenActivity {
         tl.topMargin = Math.round(50 * s);
         root.addView(title, tl);
 
-        TextView cap = UI.text(this, L.t("Отображение на главном экране"), 22 * s, 0x80FFFFFF, GlassView.REG);
+        TextView cap = UI.text(this, L.t("Отображение на главном экране"), 26 * s, 0xA6FFFFFF, GlassView.REG);
         cap.setGravity(android.view.Gravity.RIGHT | android.view.Gravity.CENTER_VERTICAL);
         cap.setPadding(0, 0, Math.round(38.4f * s), 0);       // правый край — над столбцом «Показано» / «Скрыто»
         FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), Math.round(40 * s));
         cl.leftMargin = Math.round(96 * s);
         cl.topMargin = Math.round(132 * s);
-        root.addView(cap, cl);
+        if (!grid) root.addView(cap, cl);
         sub = UI.text(this, "", 26 * s, 0xA6FFFFFF, GlassView.REG);
         FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(Math.round(W - 192 * s), Math.round(40 * s));
         sl.leftMargin = Math.round(119 * s);
@@ -63,7 +65,7 @@ public class ManageActivity extends ScreenActivity {
         root.addView(sub, sl);
         if (!favMode && !hideMode) {            // строка под заголовком меню «Все приложения»
             ((OutlineText) sub).tinyHaze();
-            ((OutlineText) cap).tinyHaze();
+            if (!grid) ((OutlineText) cap).tinyHaze();
         }
 
         sv = new Snap(this);
@@ -72,10 +74,11 @@ public class ManageActivity extends ScreenActivity {
         sv.setClipToPadding(false);
         // на экране только целые кнопки: список прокручивается ровно на строку, а то, что не помещается целиком, не рисуется
         sv.getViewTreeObserver().addOnGlobalFocusChangeListener((o, n) -> {
-            if (n == null || n.getParent() != col) return;
+            View top = topOf(n);
+            if (top == null) return;
             Object t = n.getTag();
             if (t instanceof String) lastPkg = (String) t;
-            lastIdx = rows().indexOf(n);
+            lastIdx = rows().indexOf(top);
             if (!rebuilding) snapTo(n);       // сразу, до отрисовки: иначе один кадр выбранная строка рисуется вне видимой области
         });
         col = new LinearLayout(this);
@@ -100,6 +103,12 @@ public class ManageActivity extends ScreenActivity {
         registerReceiver(pkgChanged, f);
     }
 
+    /** Колесо мыши листает список: вниз — к следующему, вверх — к предыдущему (выбор уже стоит под курсором). */
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        if (MouseNav.wheel(e, this::dispatchKeyEvent, false, getWindow())) return true;
+        return super.dispatchGenericMotionEvent(e);
+    }
+
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         int kc = e.getKeyCode();
         if (swallowKey != 0 && kc == swallowKey) {        // отпускание клавиши, которой закончили перемещение: ни щелчка по строке, ни «Назад»
@@ -117,7 +126,8 @@ public class ManageActivity extends ScreenActivity {
             }
             return true;        // пока строку несут, остальные клавиши ничего не делают
         }
-        return ListCycle.key(col, e, false) || super.dispatchKeyEvent(e);
+        if (grid && gridKey(e)) return true;
+        return (!grid && ListCycle.key(col, e, false)) || super.dispatchKeyEvent(e);
     }
 
     @Override public void onBackPressed() {
@@ -249,13 +259,15 @@ public class ManageActivity extends ScreenActivity {
 
     private List<View> rows() {
         List<View> r = new java.util.ArrayList<>();
-        for (int k = 0; k < col.getChildCount(); k++) if (col.getChildAt(k).isFocusable()) r.add(col.getChildAt(k));
+        for (int k = 0; k < col.getChildCount(); k++) if (col.getChildAt(k).isFocusable() || col.getChildAt(k) instanceof GridRow) r.add(col.getChildAt(k));
         return r;
     }
 
     /** Считает, к какому положению прокрутить список, чтобы строка n была видна целиком (список всегда начинается с начала строки). */
     private void aim(View n) {
         List<View> rows = rows();
+        View top = topOf(n);
+        if (top != null) n = top;
         int idx = rows.indexOf(n), m = margin(), hgt = sv.getHeight();
         if (idx < 0) return;
         View bottom = hiddenExpanded && "@hidden".equals(n.getTag()) && idx + 1 < rows.size() ? rows.get(idx + 1) : n;
@@ -418,7 +430,9 @@ public class ManageActivity extends ScreenActivity {
             lst.addAll(hid);
         }
         final List<String> fav = prefs.favs();
-        for (final AppRepo.AppItem a : lst) {
+        View wantView = null;
+        if (grid) wantView = buildGrid(lst, menu, visibleCount, hasHidden, fav, focusPkg);
+        else for (final AppRepo.AppItem a : lst) {
             if (menu && n == visibleCount) {
                 if ("@hidden".equals(focusPkg)) want = col.getChildCount();
                 hiddenButton();
@@ -456,16 +470,17 @@ public class ManageActivity extends ScreenActivity {
             }
             n++;
         }
-        if (hasHidden && !hiddenExpanded) {
+        if (!grid && hasHidden && !hiddenExpanded) {
             if ("@hidden".equals(focusPkg)) want = col.getChildCount();
             hiddenButton();
         }
         updateSub();
-        View target = want >= 0 ? col.getChildAt(want) : null;
+        View target = wantView != null ? wantView : want >= 0 ? col.getChildAt(want) : null;
         if (target == null) {                  // приложения больше нет (удалили) или фокуса ещё не было: та же позиция
             List<View> rs = rows();
             if (!rs.isEmpty()) target = rs.get(Math.max(0, Math.min(prevIdx, rs.size() - 1)));
         }
+        if (target instanceof GridRow) target = ((GridRow) target).getChildAt(0);
         if (pre != null && sv.getViewTreeObserver().isAlive()) sv.getViewTreeObserver().removeOnPreDrawListener(pre);
         pre = null;
         if (target == null) { rebuilding = false; return; }
@@ -479,11 +494,12 @@ public class ManageActivity extends ScreenActivity {
                 pre = null;
                 rebuilding = false;
                 View fv = getCurrentFocus();
-                if (fv == null || fv.getParent() != col) fv = ft;
+                if (fv == null || topOf(fv) == null) fv = ft;
                 if (center) {
                     List<View> rs = rows();
-                    int idx = rs.indexOf(fv);
-                    int y = fv.getTop() + fv.getHeight() / 2 - sv.getHeight() / 2;
+                    View ftop = topOf(fv);
+                    int idx = rs.indexOf(ftop);
+                    int y = ftop.getTop() + ftop.getHeight() / 2 - sv.getHeight() / 2;
                     first = 0;
                     while (first + 1 < idx && Math.abs(rs.get(first + 1).getTop() - margin() - y)
                             < Math.abs(rs.get(first).getTop() - margin() - y)) first++;
@@ -497,7 +513,229 @@ public class ManageActivity extends ScreenActivity {
         sv.invalidate();
     }
 
-    private void hiddenButton() {
+
+    // ------------------------------------------------------------ режим сетки (квадратные значки)
+    private boolean grid;
+    private int scrW;
+    private int memCol;         // в каком столбце сетки стояли, когда ушли на кнопку: сюда же возвращаемся
+
+    /** Ряд сетки: строка списка, в которой несколько значков. Сам не фокусируется. */
+    private static final class GridRow extends LinearLayout {
+        GridRow(android.content.Context c) { super(c); setOrientation(HORIZONTAL); setClipChildren(false); setClipToPadding(false); }
+    }
+
+    /** Квадратный значок. Подпись лежит под ним, отдельно; глаз, замок и рамка выбора рисуются на самом значке. */
+    private final class Cell extends MainActivity.AppTile {
+        Cell(AppRepo.AppItem a) {
+            super(ManageActivity.this, a, prefs.tileColor());
+            square = true;
+            plain = true;           // ни подложки, ни рамки: всё рисуется ниже
+            floating = true;
+            focusScale = 1.08f;
+        }
+        @Override protected void drawContent(android.graphics.Canvas c) {
+            int w = getWidth(), h = getHeight();
+            float m = w * 0.07f, k = (w - 2 * m) / w;
+            float side = w - 2 * m, r = side * 0.085f, rad = side * 0.21f;
+            rr.set(m, m, w - m, h - m);
+            clip.rewind();
+            clip.addRoundRect(rr, rad, rad, android.graphics.Path.Direction.CW);
+            c.save();
+            c.clipPath(clip);
+            c.translate(m, m);
+            c.scale(k, k);
+            super.drawContent(c);       // сам значок: скрытые не затемняются, о скрытости говорит только глаз
+            c.restore();
+            boolean f = isFocused() && !UI.tvos;
+            if (f) {
+                if (prefs.glow()) {
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setShader(null);
+                    for (int g = 5; g >= 1; g--) {
+                        p.setStrokeWidth(g * m * 0.24f);
+                        p.setColor(((int) (0x30 * (6 - g) / 5f) << 24) | 0xFFFFFF);
+                        rr.set(m, m, w - m, h - m);
+                        c.drawRoundRect(rr, rad + g * 2, rad + g * 2, p);
+                    }
+                }
+                float sw = Math.max(3f, h / 40f), gap = Math.max(2.5f, h / 56f);
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setShader(null);
+                p.setStrokeWidth(sw);
+                p.setColor(0xFFFFFFFF);
+                rr.set(m - sw / 2 + 1, m - sw / 2 + 1, w - m + sw / 2 - 1, h - m + sw / 2 - 1);
+                c.drawRoundRect(rr, rad + sw / 2, rad + sw / 2, p);
+                p.setStrokeWidth(gap);        // тёмный зазор внутри белой кромки: на белых значках кромка не сливается с ними
+                p.setColor(0xF2101018);
+                rr.set(m + gap / 2, m + gap / 2, w - m - gap / 2, h - m - gap / 2);
+                c.drawRoundRect(rr, rad, rad, p);
+            }
+            if (eye != 0) mark(c, Icons.EYE, w - m - r * 3.0f, h - m - r * 2.0f, r, eye == 1 ? 0xFFFFFFFF : 0x38FFFFFF, eye == 1 ? 0x99000000 : 0x22000000);       // скрытое с главного экрана: глаз едва виден
+            if (lock) mark(c, Icons.LOCK, m + r * 3.0f, h - m - r * 2.0f, r * 1.05f, 0xFFFFC53D, 0x99000000);
+        }
+        private final android.graphics.RectF rr = new android.graphics.RectF();
+        private final android.graphics.Path clip = new android.graphics.Path();
+        private void mark(android.graphics.Canvas c, int icon, float cx, float cy, float r, int col, int shade) {
+            float d = Math.max(1.5f, r * 0.12f);
+            Icons.draw(c, icon, cx + d, cy + d, r, p, shade);       // тень вместо тёмного кружка: значок читается и на белом
+            Icons.draw(c, icon, cx, cy, r, p, col);
+        }
+    }
+
+    /** Строка списка, в которой лежит этот вид (значок сетки или сама кнопка). */
+    private View topOf(View n) {
+        while (n != null && n.getParent() instanceof View) {
+            View par = (View) n.getParent();
+            if (par == col) return n;
+            n = par;
+        }
+        return null;
+    }
+
+    /** Строки для клавиш: ряды значков (по порядку) и одиночные кнопки. */
+    private List<List<View>> gridLines() {
+        List<List<View>> out = new java.util.ArrayList<>();
+        for (int k = 0; k < col.getChildCount(); k++) {
+            View v = col.getChildAt(k);
+            if (v instanceof GridRow) {
+                List<View> cells = new java.util.ArrayList<>();
+                GridRow gr = (GridRow) v;
+                for (int j = 0; j < gr.getChildCount(); j++) cells.add(((ViewGroup) gr.getChildAt(j)).getChildAt(0));
+                if (!cells.isEmpty()) out.add(cells);
+            } else if (v.isFocusable()) {
+                List<View> one = new java.util.ArrayList<>();
+                one.add(v);
+                out.add(one);
+            }
+        }
+        return out;
+    }
+
+    /** Стрелки в сетке: вправо с последнего значка — на первый следующего ряда (с циклической прокруткой — по кругу внутри ряда); вниз и вверх держат столбец. */
+    private boolean gridKey(android.view.KeyEvent e) {
+        int kc = e.getKeyCode();
+        if (e.getAction() != android.view.KeyEvent.ACTION_DOWN
+                || (kc != android.view.KeyEvent.KEYCODE_DPAD_LEFT && kc != android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                && kc != android.view.KeyEvent.KEYCODE_DPAD_UP && kc != android.view.KeyEvent.KEYCODE_DPAD_DOWN)) return false;
+        View f = col.findFocus();
+        if (f == null) return false;
+        List<List<View>> lines = gridLines();
+        int line = -1, c = 0;
+        for (int i = 0; i < lines.size() && line < 0; i++) {
+            int j = lines.get(i).indexOf(f);
+            if (j >= 0) { line = i; c = j; }
+        }
+        if (line < 0) return false;
+        boolean cyc = prefs.cycleLists();
+        View to = null;
+        List<View> cur = lines.get(line);
+        if (kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT || kc == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
+            boolean right = kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT;
+            if (right ? c + 1 < cur.size() : c > 0) to = cur.get(c + (right ? 1 : -1));
+            else if (cur.size() > 1 && cyc) to = cur.get(right ? 0 : cur.size() - 1);
+            else if (right && line + 1 < lines.size()) to = lines.get(line + 1).get(0);
+            else if (!right && line > 0) { List<View> pv = lines.get(line - 1); to = pv.get(pv.size() - 1); }
+            else return true;
+            memCol = lines.get(indexOfLine(lines, to)).indexOf(to);
+        } else {
+            boolean down = kc == android.view.KeyEvent.KEYCODE_DPAD_DOWN;
+            if (cur.size() > 1) memCol = c;
+            int nl = line + (down ? 1 : -1);
+            if (nl < 0 || nl >= lines.size()) {
+                if (!cyc) return true;
+                nl = down ? 0 : lines.size() - 1;
+            }
+            List<View> tl = lines.get(nl);
+            to = tl.get(Math.min(memCol, tl.size() - 1));
+        }
+        to.requestFocus();
+        col.playSoundEffect(kc == android.view.KeyEvent.KEYCODE_DPAD_UP ? android.view.SoundEffectConstants.NAVIGATION_UP
+                : kc == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? android.view.SoundEffectConstants.NAVIGATION_DOWN
+                : kc == android.view.KeyEvent.KEYCODE_DPAD_LEFT ? android.view.SoundEffectConstants.NAVIGATION_LEFT : android.view.SoundEffectConstants.NAVIGATION_RIGHT);
+        return true;
+    }
+
+    private static int indexOfLine(List<List<View>> lines, View v) {
+        for (int i = 0; i < lines.size(); i++) if (lines.get(i).contains(v)) return i;
+        return 0;
+    }
+
+    /** Значок сетки с подписью под ним; кладёт его в ряд. */
+    private Cell addCell(GridRow cur, final AppRepo.AppItem a, int cw, int chh, float gap) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setClipChildren(false);
+        final Cell r = new Cell(a);
+        r.radius = cw * 0.2f;
+        r.setTag(a.pkg);
+        r.eye = prefs.hidden().contains(a.pkg) ? 2 : 1;
+        r.lock = prefs.isLocked(a.pkg);
+        r.setOnClickListener(v -> {
+            if (favMode) toggleFav(a); else if (hideMode) toggle(r, a);
+            else if (prefs.oneTap()) launch(a);
+            else menu(r, a);
+        });
+        r.setOnLongClickListener(v -> { menu(r, a); return true; });
+        box.addView(r, new LinearLayout.LayoutParams(cw, cw));
+        TextView name = UI.text(this, a.label, 21 * s, 0xF2FFFFFF, GlassView.REG);
+        name.setGravity(android.view.Gravity.CENTER);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        box.addView(name, new LinearLayout.LayoutParams(cw, Math.round(labelH0())));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cw, chh);
+        if (cur.getChildCount() > 0) lp.leftMargin = Math.round(gap);
+        cur.addView(box, lp);
+        return r;
+    }
+
+    private float labelH0() { return 34 * s; }
+
+    /** Строит сетку: избранные, черта, остальные, кнопка «Скрытые приложения» и (если раскрыто) скрытые. Возвращает значок, на который вернуть фокус. */
+    private View buildGrid(List<AppRepo.AppItem> lst, boolean menu, int visibleCount, boolean hasHidden, List<String> fav, String focusPkg) {
+        float gap = 16 * s, avail = scrW - 192 * s - 24 * s, iconW = 128 * s, labelH = 34 * s;
+        int cols = Math.max(4, (int) ((avail + gap) / (iconW + gap)));
+        int cw = Math.round((avail - (cols - 1) * gap) / cols), chh = Math.round(cw + labelH);
+        View want = null;
+        GridRow cur = null;
+        int n = 0;
+        for (final AppRepo.AppItem a : lst) {
+            if (menu && n == visibleCount) {
+                cur = null;
+                hiddenButton(true);
+                if ("@hidden".equals(focusPkg)) want = col.getChildAt(col.getChildCount() - 1);
+            }
+            if (cur == null || cur.getChildCount() >= cols) {
+                cur = new GridRow(this);
+                LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, chh);
+                rl.bottomMargin = Math.round(gap * 0.6f);
+                rl.leftMargin = Math.round(12 * s);
+                rl.rightMargin = Math.round(12 * s);
+                col.addView(cur, rl);
+            }
+            final Cell r = addCell(cur, a, cw, chh, gap);
+            if (a.pkg.equals(focusPkg)) want = r;
+            if (fav.contains(a.pkg) && n + 1 < lst.size() && !fav.contains(lst.get(n + 1).pkg)) {
+                cur = null;
+                View sep = new View(this);
+                sep.setBackgroundColor(0x66A0A0A8);
+                LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, Math.max(2, Math.round(3 * s)));
+                sl.topMargin = Math.round(18 * s);
+                sl.bottomMargin = Math.round(32 * s);
+                sl.leftMargin = Math.round(40 * s);
+                sl.rightMargin = Math.round(40 * s);
+                col.addView(sep, sl);
+            }
+            n++;
+        }
+        if (hasHidden && !hiddenExpanded) {
+            hiddenButton(true);
+            if ("@hidden".equals(focusPkg)) want = col.getChildAt(col.getChildCount() - 1);
+        }
+        return want;
+    }
+    private void hiddenButton() { hiddenButton(false); }
+
+    private void hiddenButton(boolean gridMode) {
         GlassView g = new GlassView(this);
         g.left = true;
         g.label = (hiddenExpanded ? "▾ " : "▸ ") + L.t("Скрытые приложения");
@@ -506,7 +744,7 @@ public class ManageActivity extends ScreenActivity {
         g.setTag("@hidden");
         g.setOnClickListener(v -> { hiddenExpanded = !hiddenExpanded; populate("@hidden"); });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.round(84 * s));
-        lp.setMargins(Math.round(12 * s), 0, Math.round(12 * s), Math.round(10 * s));
+        lp.setMargins(Math.round(12 * s), gridMode ? Math.round(26 * s) : 0, Math.round(12 * s), Math.round(10 * s));
         col.addView(g, lp);
     }
 
@@ -608,14 +846,14 @@ public class ManageActivity extends ScreenActivity {
                 boolean mh = prefs.menuHidden().contains(a.pkg);
                 its.add(L.t(mh ? "Убрать из скрытых" : "Скрыть из этого списка"));
                 ids.add(13);
-                if (mh && hiddenShown() > 1) { its.add(L.t("Переместить")); ids.add(10); }
+                if (mh && !grid && hiddenShown() > 1) { its.add(L.t("Переместить")); ids.add(10); }
             }
             its.add(base[k]); ids.add(k);
             if (k == 3) {
                 its.add(L.t("Задать пользовательское имя")); ids.add(12);
                 its.add(L.t("Задать свою иконку")); ids.add(14);
             }
-            if (k == 2 && fv && shownFavs() > 1) { its.add(L.t("Переместить")); ids.add(10); }
+            if (k == 2 && fv && !grid && shownFavs() > 1) { its.add(L.t("Переместить")); ids.add(10); }
         }
         GlassDialog dialog = GlassDialog.menuAll(this, a.label, its.toArray(new String[0]), i -> {
             switch (ids.get(i)) {

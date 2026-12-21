@@ -62,6 +62,7 @@ public class BgView extends View {
         reloadBackdrop();
         invalidate();
         syncLook();
+        if (!picture(mode)) GlassDialog.wallpaperChanged(getContext());       // сплошной цвет: открытые меню сразу берут его
     }
 
     /** Остальные экраны: подхватить настройки фона. Ничего не делает, если ничего не изменилось. */
@@ -86,6 +87,7 @@ public class BgView extends View {
         reloadBackdrop();
         invalidate();
         syncLook();
+        if (!picture(mode)) GlassDialog.wallpaperChanged(getContext());
     }
 
     /** Режимы с файлом (картинка, видео); сплошной цвет рисуется из заготовки cur. */
@@ -96,7 +98,11 @@ public class BgView extends View {
         return mode == 1 || (soft && mode == 2);
     }
 
+    /** Рабочий стол просит не менять картинку: меню, папка или Bluetooth открыты, новая подождёт (см. MainActivity.wpShow). */
+    boolean holdImage;
+
     public void reloadBackdrop() {
+        if (holdImage && mode == 1) return;
         if (mode == 2) {
             loadFrame();
             return;
@@ -206,7 +212,7 @@ public class BgView extends View {
                 invalidateTree(getRootView());
                 GlassDialog.wallpaperChanged(getContext());
             }
-        });
+        }, soft);
     }
 
     /** Рабочий стол: само видео, чтобы при неудаче чтения файла снять с него кадр для подложки меню. */

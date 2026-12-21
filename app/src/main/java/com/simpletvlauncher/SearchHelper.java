@@ -24,6 +24,9 @@ final class SearchHelper {
         String key() { return pkg + "|" + action; }
     }
 
+    /** Встроенные голосовые поиски отдельных производителей: показываются, даже если не объявляют себя по общим признакам (Ugoos). */
+    private static final String[] KNOWN = {"com.uapplication.search"};
+
     private static final String ASSIST = "android.intent.action.ASSIST";
     private static final String VOICE_ASSIST = "android.intent.action.VOICE_ASSIST";
     private static final String GLOBAL = "android.search.action.GLOBAL_SEARCH";
@@ -72,7 +75,8 @@ final class SearchHelper {
             ResolveInfo ri = infos.get(e.getKey());
             String pkg = ri.activityInfo.packageName;
             boolean system = pkg.equals("com.google.android.katniss") || pkg.equals("com.google.android.googlequicksearchbox");   // штатный поиск Android TV
-            if (!system && (!s.contains(ASSIST) || !(s.contains(VOICE_ASSIST) || s.contains(GLOBAL)) || !hasMic(pm, pkg))) continue;
+            boolean known = java.util.Arrays.asList(KNOWN).contains(pkg);
+            if (!system && !known && (!s.contains(ASSIST) || !(s.contains(VOICE_ASSIST) || s.contains(GLOBAL)) || !hasMic(pm, pkg))) continue;
             if (pkg.equals(c.getPackageName()) || !seen.add(pkg)) continue;
             Provider p = new Provider();
             p.pkg = pkg;
@@ -81,6 +85,20 @@ final class SearchHelper {
             for (String a : LAUNCH) if (s.contains(a)) { p.action = a; break; }
             try { p.label = AppRepo.name(c, pkg); } catch (Throwable t) { p.label = pkg; }
             res.add(p);
+        }
+        // известный поиск не откликнулся ни на одно из действий: запускаем его обычным значком (сначала для ТВ, затем для телефона)
+        for (String kp : KNOWN) {
+            if (seen.contains(kp) || kp.equals(c.getPackageName())) continue;
+            Intent li = null;
+            try { li = pm.getLeanbackLaunchIntentForPackage(kp); if (li == null) li = pm.getLaunchIntentForPackage(kp); } catch (Throwable ignored) {}
+            if (li == null || li.getComponent() == null) continue;
+            Provider p = new Provider();
+            p.pkg = kp;
+            p.cls = li.getComponent().getClassName();
+            p.action = Intent.ACTION_MAIN;
+            try { p.label = AppRepo.name(c, kp); } catch (Throwable t) { p.label = kp; }
+            res.add(p);
+            seen.add(kp);
         }
         java.text.Collator col = java.text.Collator.getInstance();
         java.util.Collections.sort(res, (a, b) -> col.compare(a.label, b.label));

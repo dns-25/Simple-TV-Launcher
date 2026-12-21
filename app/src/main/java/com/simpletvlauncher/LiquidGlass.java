@@ -118,6 +118,7 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
             return;
         }
         GlassView g = (GlassView) f;
+        if (g.hideFocus) { fadeOut(); return; }
         if (g.instantFocus) g.applyFocusScale();
         int w = g.getWidth(), h = g.getHeight();
         // Кнопки капсулы сохраняют размер кольца и при перемещении (solidFocus выключен).

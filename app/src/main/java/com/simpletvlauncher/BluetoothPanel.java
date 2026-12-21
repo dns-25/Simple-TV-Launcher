@@ -20,7 +20,7 @@ final class BluetoothPanel {
         final BluetoothDevice device;
         String advertised;
         int appearance, battery = -1, pending;      // pending: 1 подключаем, 2 отключаем
-        boolean hid, retried;
+        boolean hid, retried, fromMemo;        // fromMemo: battery взят из запомненного, а не получен только что
         long since, batteryAt;
         // ответы системы (каждый — обращение к службе Bluetooth) на несколько секунд запоминаются: иначе каждая перерисовка тянет их заново
         String nameV; long nameAt, nameEpoch;
@@ -85,9 +85,9 @@ final class BluetoothPanel {
                 Entry e = entry(d);
                 if (BluetoothDevice.ACTION_FOUND.equals(action) && scanning) found.add(d.getAddress());
                 if ("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED".equals(action))
-                    e.battery = i.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1);
+                    { e.battery = i.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1); e.fromMemo = false; }
                 if (BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action) || BluetoothDevice.ACTION_ACL_CONNECTED.equals(action)) {
-                    e.battery = -1;         // другой наушник из пары или другое подключение: прежний заряд устарел
+                    e.battery = -1; e.fromMemo = false;         // другой наушник из пары или другое подключение: прежний заряд устарел
                     prefs.edit().remove("battery:" + d.getAddress()).apply();
                     BluetoothBattery.forget(d.getAddress());
                 }
@@ -342,24 +342,33 @@ final class BluetoothPanel {
         long now = SystemClock.elapsedRealtime();
         if (now - e.batteryAt > 2000) {         // перерисовок при поиске много, а заряд за две секунды не меняется
             e.batteryAt = now;
+            if (e.fromMemo) { e.battery = -1; e.fromMemo = false; }       // запомненное значение не должно сойти за свежий ответ системы
             Object level = read(e.device, "getBatteryLevel");
             if (level instanceof Integer && (Integer) level >= 0) e.battery = (Integer) level;
             int fromInput = inputBattery(e.device);
             if (fromInput >= 0) e.battery = fromInput;
         }
         int cached = BluetoothBattery.get(e.device.getAddress());       // то, что система прислала сама, пока меню было закрыто
-        if (cached >= 0) e.battery = cached;
+        if (cached >= 0) { e.battery = cached; e.fromMemo = false; }
         int bond = e.device.getBondState();
         boolean on = connected(e.device);
         // система то знает заряд, то нет (устройство спит): последнее известное значение запоминаем и показываем, пока устройство подключено
         String memo = "battery:" + e.device.getAddress();
-        if (e.battery >= 0 && e.battery <= 100) { if (prefs.getInt(memo, -1) != e.battery) prefs.edit().putInt(memo, e.battery).apply(); }
-        else if (on) e.battery = prefs.getInt(memo, -1);
-        // ни скрытый запрос, ни устройство ввода заряда не дали: спрашиваем службу батареи BLE (пульты, геймпады); ответ перерисует список
-        if (on && e.battery < 0) waitingBattery = true;
+        boolean live = e.battery >= 0 && e.battery <= 100 && !e.fromMemo;
+        if (live) {
+            if (prefs.getInt(memo, -1) != e.battery) prefs.edit().putInt(memo, e.battery).putLong(memo + "At", System.currentTimeMillis()).apply();
+        } else if (on) {
+            // запомненное значение живёт не дольше 12 часов (без отметки времени — устарело): иначе после замены батареек пульт вечно показывал бы старый процент
+            long at = prefs.getLong(memo + "At", 0);
+            int old = prefs.getInt(memo, -1);
+            if (old >= 0 && at != 0 && System.currentTimeMillis() - at < 12L * 3600 * 1000) { e.battery = old; e.fromMemo = true; }
+            else { e.battery = -1; e.fromMemo = false; if (old >= 0) prefs.edit().remove(memo).remove(memo + "At").apply(); }
+        }
+        // свежего значения нет (даже если на экране запомненное): спрашиваем службу батареи BLE (пульты, геймпады); ответ перерисует список
+        if (on && !live) waitingBattery = true;
         if (on && bond == BluetoothDevice.BOND_BONDED && !scanning && e.pending == 0) {
             BluetoothBattery.stream(a, e.device, h, this::refresh);         // наушники с Fast Pair присылают заряд сами (и обновляем его раз в минуту)
-            if (e.battery < 0) BluetoothBattery.probe(a, e.device, h, this::refresh);
+            if (!live) BluetoothBattery.probe(a, e.device, h, this::refresh);
         }
         String s = L.t(bond == BluetoothDevice.BOND_BONDING ? "Сопряжение…" : e.pending == 1 && !on ? "Подключение…"
                 : on ? "Подключено" : bond == BluetoothDevice.BOND_BONDED ? "Сопряжено" : "Доступно");

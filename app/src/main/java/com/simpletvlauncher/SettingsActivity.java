@@ -130,6 +130,7 @@ public class SettingsActivity extends ScreenActivity {
 
     @Override protected void onPause() {
         super.onPause();
+        AerialCatalog.listener = null;
         if (saverTest != null) saverTest.stop();
     }
 
@@ -185,6 +186,13 @@ public class SettingsActivity extends ScreenActivity {
         row(L.t("Размер часов и даты"), () -> L.t(Prefs.CLOCK_NAMES[prefs.clockSize()]), () -> askOpt(L.t("Размер часов и даты"), Prefs.CLOCK_NAMES, prefs.clockSize(), prefs::setClockSize));
         toggle(L.t("Показывать дату и день недели"), prefs::showDate, prefs::setShowDate);
         toggle(L.t("Отображать название выбранного приложения"), prefs::showTitle, prefs::setShowTitle);
+        namesRow = row(L.t("Название приложения под плиткой"), () -> prefs.showNames() ? L.t("Вкл") : L.t("Выкл"), () -> {
+            boolean on = !prefs.showNames();
+            prefs.setShowNames(on);
+            if (on) prefs.setShowTitle(false);          // название под плиткой заменяет название над сеткой
+            build();
+            if (namesRow != null) namesRow.requestFocus();
+        });
         row(L.t("Размер названия приложения"), () -> L.t(Prefs.TITLE_NAMES[prefs.titleSize()]), () -> askOpt(L.t("Размер названия приложения"), Prefs.TITLE_NAMES, prefs.titleSize(), prefs::setTitleSize));
         if (!prefs.panelTop()) toggle(L.t("Отображать подписи категорий"), prefs::showHdrs, prefs::setShowHdrs);      // с кнопками в капсуле категория одна, подписи скрыты сами
         row(L.t("Положение названия и подписей"), () -> L.t(Prefs.LABEL_NAMES[prefs.labelPos()]), () -> askOpt(L.t("Положение названия и подписей"), Prefs.LABEL_NAMES, prefs.labelPos(), prefs::setLabelPos));
@@ -214,6 +222,12 @@ public class SettingsActivity extends ScreenActivity {
         row(L.t("Клиент для VPN"), () -> vpnLabel(), this::askVpn);
         row(L.t("Приложение для поиска"), () -> searchLabel(), this::askSearch);
         divider();
+        menuTypeRow = row(L.t("Тип отображения меню «Все приложения»"), () -> L.t(prefs.menuGrid() ? "Сетка" : "Список"), () ->
+                GlassDialog.menu(this, L.t("Тип отображения меню «Все приложения»"), Prefs.tr(new String[]{"Список", "Сетка"}), prefs.menuGrid() ? 1 : 0, v -> {
+                    prefs.setMenuGrid(v == 1);
+                    if (menuTypeRow != null) menuTypeRow.requestFocus();
+                }).show());
+        divider();
         row(L.t("Скрыть сразу несколько приложений с главного экрана"), () -> prefs.hidden().size() + L.t(" скрыто"), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("hide", true)));
         row(L.t("Вернуть все скрытые приложения на главный экран"), () -> prefs.hidden().size() + L.t(" скрыто"), this::askShowAll);
         row(L.t("Поднять сразу несколько приложений вверх списка (в меню «Все приложения»)"), () -> prefs.favs().size() + L.t(" поднято"), () -> startActivity(new Intent(this, ManageActivity.class).putExtra("fav", true)));
@@ -222,7 +236,7 @@ public class SettingsActivity extends ScreenActivity {
         toggle(L.t("Показывать версию приложения напротив названия (в контекстном меню)"), prefs::showAppVersion, prefs::setShowAppVersion);
     }
 
-    private GlassView tileRow, shapeRow, topRow, stripRow;
+    private GlassView tileRow, shapeRow, topRow, stripRow, menuTypeRow, namesRow;
 
     private void askShape() {
         GlassDialog.menu(this, L.t("Форма плиток"), Prefs.tr(Prefs.SHAPE_NAMES), prefs.tileShape(), i -> {
@@ -244,6 +258,12 @@ public class SettingsActivity extends ScreenActivity {
 
     private void askOpt(String title, String[] names, int cur, final IntOpt st) {
         GlassDialog.menu(this, title, Prefs.tr(names), cur, i -> { st.set(i); refresh(); }).show();
+    }
+
+    private void askGlass() {
+        GlassDialog g = GlassDialog.menu(this, L.t("Эффект стекла на главном экране"), Prefs.tr(Prefs.GLASS_NAMES), prefs.glass(), i -> { prefs.setGlass(i); refresh(); });
+        g.setMenuWarning(L.t("На видеофонах размытие не поддерживается"));
+        g.show();
     }
 
     private void askFont() {
@@ -274,7 +294,7 @@ public class SettingsActivity extends ScreenActivity {
             build();
             glowRow.requestFocus();
         });
-        row(L.t("Эффект стекла на главном экране"), () -> L.t(Prefs.GLASS_NAMES[prefs.glass()]), () -> askOpt(L.t("Эффект стекла на главном экране"), Prefs.GLASS_NAMES, prefs.glass(), prefs::setGlass));
+        row(L.t("Эффект стекла на главном экране"), () -> L.t(Prefs.GLASS_NAMES[prefs.glass()]), this::askGlass);
         toggle(L.t("Контрастные надписи"), prefs::readableText, v -> { prefs.setReadableText(v); bgView.syncLook(); });
         row(L.t("Инверсия цветов на светлых обоях"), () -> L.t(Prefs.LIGHT_NAMES[prefs.lightMode()]), () ->
                 GlassDialog.menu(this, L.t("Инверсия цветов на светлых обоях"), Prefs.tr(Prefs.LIGHT_NAMES), prefs.lightMode(), i -> {
@@ -296,8 +316,8 @@ public class SettingsActivity extends ScreenActivity {
             slider(L.t("Насыщенность"), 0, 100, 10, prefs::bgSat, prefs::setBgSat, " %");
             slider(L.t("Размытие"), 0, 100, 10, prefs::bgBlur, prefs::setBgBlur, " %");
         } else {
-            row(L.t("Выбрать видеофайл (mp4)"), () -> Bg.hasVideo(this) && !prefs.bgHeld() ? L.t("задан") : L.t("не задан"), () ->
-                    startActivity(new Intent(this, BgPickerActivity.class).putExtra("video", true)));
+            videoRow = row(L.t("Выбрать видео"), () -> !prefs.wpProvider().isEmpty() ? AerialCatalog.label(prefs.wpProvider()) : Bg.hasVideo(this) && !prefs.bgHeld() ? L.t("задан") : L.t("не задан"), () ->
+                    askVideoSource(false));
             directRow();
             wpRows();
             divider();
@@ -326,8 +346,7 @@ public class SettingsActivity extends ScreenActivity {
             prefs.setSaverOn(!prefs.saverOn());
             build();            // остальные строки есть только при включённой заставке
             saverOnRow.requestFocus();
-            if (prefs.saverOn() && !prefs.svWarned()) {
-                prefs.setSvWarned();
+            if (prefs.saverOn()) {         // при каждом включении, не только при первом
                 GlassDialog.info(this, L.t("Системная заставка"), L.t("Чтобы заставки не конфликтовали друг с другом, отключите системную заставку в настройках устройства."),
                         new String[]{L.t("Понятно")}, i -> {}).show();
             }
@@ -370,10 +389,11 @@ public class SettingsActivity extends ScreenActivity {
                 saverRow.requestFocus();
             }).show();
         });
-        row(video ? L.t("Выбрать видеофайл (mp4)") : L.t("Выбрать изображение"),
-                () -> Bg.saverFile(this, video).exists() ? L.t(video ? "задан" : "задано") : L.t(video ? "не задан" : "не задано"), () -> {
+        videoRow = row(video ? L.t("Выбрать видео") : L.t("Выбрать изображение"),
+                () -> video && !prefs.forSaver().wpProvider().isEmpty() ? AerialCatalog.label(prefs.forSaver().wpProvider())
+                        : Bg.saverFile(this, video).exists() ? L.t(video ? "задан" : "задано") : L.t(video ? "не задан" : "не задано"), () -> {
             Intent pick = new Intent(this, BgPickerActivity.class).putExtra("saver", true).putExtra("video", video);
-            if (video) startActivity(pick);
+            if (video) askVideoSource(true);
             else GlassDialog.menu(this, L.t("Выбрать изображение"), sources(), i ->
                     startActivity(i == 0 ? pick : new Intent(this, WallhavenActivity.class).putExtra("saver", true))).show();
         });
@@ -407,10 +427,12 @@ public class SettingsActivity extends ScreenActivity {
     private void wpRows() {
         final Prefs w = wp();
         final boolean video = w.videoType();
-        wpRow = row(L.t(video ? "Автосмена видео" : "Автосмена обоев"), this::wpLabel, this::askWpSource);
+        final boolean cat = video && !w.wpProvider().isEmpty();       // онлайн-каталог видео сам меняет ролики: отдельная «автосмена» не нужна
+        wpRow = cat ? null : row(L.t(video ? "Автосмена видео" : "Автосмена обоев"), this::wpLabel, this::askWpSource);
         wpShown = wpState();
         if (!w.wpActive()) return;
-        row(L.t(video ? "Интервал смены видео" : "Интервал смены обоев"), () -> IntervalPicker.format(w.wpSec()), this::askWpInterval);
+        if (!cat)      // онлайн-видео меняются по окончании ролика, интервала у них нет
+            row(L.t(video ? "Интервал смены видео" : "Интервал смены обоев"), () -> IntervalPicker.format(w.wpSec()), this::askWpInterval);
         final boolean desktop = page != P_SAVER;     // листать и откладывать картинки заставки незачем
         if (desktop) row(L.t(video ? "Следующее видео" : "Следующее изображение"), () -> "", this::nextWallpaper);
         if (w.wpOnline() >= 0) {
@@ -438,14 +460,28 @@ public class SettingsActivity extends ScreenActivity {
     }
 
     private void buildSafe() {
-        row(L.t("Родительский контроль"), () -> prefs.hasPin() ? L.t("PIN-код задан") : L.t("не задан"), this::askParental);
+        row(L.t("Родительский контроль"), () -> prefs.hasPin() ? L.t("PIN-код задан") + " · " + L.t(prefs.pinType() == 1 ? "стрелки пульта" : "цифры") : L.t("не задан"), this::askParental);
+        toggle(L.t("Не отображать ввод PIN-кода"), prefs::pinHidden, v -> { prefs.setPinHidden(v); if (v) showPinHiddenInfo(); });
         toggle(L.t("Режим для бабушек"), prefs::kid, v -> { prefs.setKid(v); if (v) showKidInfo(); });
     }
 
     private void buildBackup() {
         row(L.t("Создать резервную копию"), () -> L.t("в «Загрузки»"), this::doBackup);
         row(L.t("Восстановить из копии"), () -> "", this::askRestore);
-        row(L.t("Сбросить настройки лаунчера до заводских"), () -> "", this::askFactoryReset);
+        row(L.t("Сбросить настройки лаунчера"), () -> "", this::askFactoryReset);
+    }
+
+    private GlassView volFixRow, volHoldRow;
+
+    private void showVolHoldInfo() {
+        GlassDialog.info(this, L.t("Фикс кнопок громкости"), L.t("Пока включены спецвозможности, система передаёт клавиши лаунчеру, и удержание кнопки громкости меняет громкость только на один шаг. При включенном фиксе нажатие кнопок громкости на несколько секунд отключает перехват клавиш. Интервал задаётся ниже, от 3 до 15 секунд.\n\nОборотная сторона: пока перехват отключён, кнопка «Домой» не ведёт в лаунчер, если стоковый лаунчер включён (откроется стоковый). Когда интервал пройдёт, перехват включится снова. Если вы настроили перехват других кнопок, он тоже будет молчать это время."),
+                prefs.homeKey() ? new String[]{L.t("Понятно"), L.t("Выключить кнопку «Домой» (стоковый лаунчер отключён)")} : new String[]{L.t("Понятно")},
+                i -> { if (i == 1) { prefs.setHomeKey(false); build(); } }).show();
+    }
+
+    private void showVolAltInfo() {
+        GlassDialog.info(this, L.t("Альтернативная конфигурация"), L.t("Служба спецвозможностей перестаёт перехватывать нажатия кнопок пульта, поэтому громкость, в том числе удержание, работает как в системе. Кнопка «Домой» тогда ловится иначе: когда на экране появляется стоковый лаунчер, сразу открывается Simple TV Launcher. Из-за этого возможна короткая вспышка стокового лаунчера. Перезапуск службы не нужен."),
+                new String[]{L.t("Понятно")}, i -> {}).show();
     }
 
     private void buildSys() {
@@ -459,7 +495,13 @@ public class SettingsActivity extends ScreenActivity {
         divider();
         // оба пункта включены по умолчанию, но без доступа к спецвозможностям не работают — пока он нужен, но не получен, рядом с «Вкл» жёлтый «!»
         warn(row(L.t("Кнопка домой ведёт в Simple TV Launcher (нужны спецвозможности)"), () -> prefs.homeKey() ? L.t("Вкл") : L.t("Выкл"), () -> prefs.setHomeKey(!prefs.homeKey())), prefs::homeKey);
-        toggle(L.t("Исправить двойной шаг громкости (если громкость меняется на 2 деления за нажатие)"), prefs::volFix, prefs::setVolFix);
+        toggle(L.t("Альтернативная конфигурация спецвозможностей (без перехвата клавиш)"), prefs::volAlt, v -> { prefs.setVolAlt(v); if (v) showVolAltInfo(); });
+        volFixRow = row(L.t("Исправить двойной шаг громкости (если громкость меняется на 2 деления за нажатие)"), () -> prefs.volFix() ? L.t("Вкл") : L.t("Выкл"), () -> {
+            prefs.setVolFix(!prefs.volFix());
+            if (prefs.volFix()) prefs.setVolHold(false);        // оба способа сразу не нужны: один гасит перехват, другой подменяет шаг
+            build();
+            if (volFixRow != null) volFixRow.requestFocus();
+        });
         bootRow = row(L.t("Автозапуск лаунчера при включении устройства (нужны спецвозможности)"), () -> prefs.bootHome() ? L.t("Вкл") : L.t("Выкл"), () -> {
             prefs.setBootHome(!prefs.bootHome());
             build();            // строка про возврат лаунчера есть только при включённом автозапуске
@@ -551,6 +593,7 @@ public class SettingsActivity extends ScreenActivity {
     private GlassView row(String label, final Text value, final Runnable action) {
         final GlassView r = new GlassView(this);
         r.left = true;
+        r.centerDots = true;        // точка-разделитель — по центру строчных букв
         r.label = label;
         r.radius = 42 * s;
         r.setOnClickListener(v -> { action.run(); refresh(); });
@@ -674,6 +717,13 @@ public class SettingsActivity extends ScreenActivity {
     private FrameLayout rootView;
     private android.widget.ImageView veil;
 
+    private long versionCode() {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return android.os.Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+        } catch (Throwable e) { return 0; }
+    }
+
     private String versionName() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable e) { return ""; }
     }
@@ -728,6 +778,7 @@ public class SettingsActivity extends ScreenActivity {
         hideVeil();
         bgView.refresh(prefs.bgColor());     // например, после выбора другой картинки или видео
         bgView.syncLook();
+        AerialCatalog.listener = () -> runOnUiThread(() -> { if (!isDestroyed() && !refreshers.isEmpty()) refresh(); });
         // включили, выключили или сменили источник автосмены — набор строк под ней другой
         if ((page == P_BG && prefs.bgMode() != Prefs.BG_SOLID || page == P_SAVER && prefs.saverOn()) && wpState() != wpShown) {
             build();
@@ -739,11 +790,11 @@ public class SettingsActivity extends ScreenActivity {
     /** 0 автосмены нет, 1 из папки, 2 из интернета. */
     private int wpState() {
         Prefs w = wp();
-        return !w.wpActive() ? 0 : w.wpOnline() >= 0 ? 2 : 1;
+        return !w.wpActive() ? 0 : w.wpOnline() >= 0 ? 2 : w.videoType() && !w.wpProvider().isEmpty() ? 3 : 1;
     }
 
     private int wpShown;
-    private GlassView wpRow;
+    private GlassView wpRow, videoRow;
 
     private String vpnLabel() {
         String p = prefs.vpnPkg();
@@ -869,9 +920,67 @@ public class SettingsActivity extends ScreenActivity {
         Prefs w = wp();
         int theme = w.wpOnline();
         if (theme >= 0) return L.t("Онлайн: ") + L.t(Wallhaven.THEMES[theme][0]);
+        if (!w.wpProvider().isEmpty()) return AerialCatalog.label(w.wpProvider());
         return w.wpBucket().isEmpty() ? L.t("Выкл") : w.wpName();
     }
 
+    /** Видеофон: файл с этого устройства или онлайн-видеофоны Aerial. */
+    private void askVideoSource(final boolean saver) {
+        String[] items = {L.t("Выбрать с этого устройства (mp4)"), L.t("Выбрать из онлайн-каталога")};
+        GlassDialog.menu(this, L.t("Выбрать видео"), items, i -> {
+            if (i == 0) startActivity(new Intent(this, BgPickerActivity.class).putExtra("video", true).putExtra("saver", saver));
+            else askAerial(saver);
+        }).show();
+    }
+
+    /** Онлайн-видеофоны: выбирается только источник. Ролики сменяют друг друга по окончании файла, следующий скачивается заранее. */
+    private void askAerial(final boolean saver) {
+        final int n = AerialCatalog.NAMES.length;
+        String[] items = new String[n + 1];
+        items[0] = L.t("Все источники");
+        System.arraycopy(AerialCatalog.NAMES, 0, items, 1, n);
+        String cur = (saver ? prefs.forSaver() : prefs).wpProvider();
+        int at = !AerialCatalog.is(cur) ? 0 : AerialCatalog.srcOf(cur) + 1;
+        GlassDialog.menu(this, L.t("Онлайн-видео (Aerial)"), items, at, i -> enableAerial(i - 1, saver)).show();
+    }
+
+    private void enableAerial(final int sr, final boolean saver) {
+        // выбор другого источника отменяет идущую загрузку (в том числе зависшую) и начинает новую
+        final int my = AerialCatalog.cancel();
+        wpBusy = true;
+        toast(L.t("Скачивание…"));
+        final Prefs w = saver ? prefs.forSaver() : prefs;
+        if (!AerialCatalog.pending) { AerialCatalog.origBefore = saver ? prefs.saverType() : prefs.bgMode(); AerialCatalog.origShown = prefs.bgShown(); }
+        AerialCatalog.pending = true;
+        final int before = AerialCatalog.origBefore, shown = AerialCatalog.origShown;
+        final android.content.Context app = getApplicationContext();
+        Weather.IO.execute(() -> {
+            if (AerialCatalog.gen() != my) return;          // уже выбрали другой источник
+            if (saver) prefs.setSaverType(2); else prefs.setBgMode(2);
+            AerialCatalog.dropNext(app, saver);
+            w.setWpProvider(AerialCatalog.PREFIX + (sr >= 0 ? AerialCatalog.SRC[sr] : "-1"));
+            runOnUiThread(() -> { if (!isDestroyed()) rebuildWp(); });       // источник указан: строка «Автосмена» пропадает сразу, не дожидаясь загрузки
+            boolean ok = false;
+            AerialCatalog.begin();          // на кнопке выбора источника идут проценты загрузки
+            try { ok = Bg.wpNext(app, w); } catch (Throwable ignored) {}
+            if (AerialCatalog.gen() != my) return;          // выбор заменён новым: откат, сообщение и перерисовку делает он
+            AerialCatalog.end();
+            AerialCatalog.pending = false;
+            if (!ok) {          // настройка включается, только если первое видео действительно скачалось
+                w.clearWpFolder();
+                if (saver) prefs.setSaverType(before); else prefs.setBgMode(before);
+                if (!saver && shown != before) prefs.holdBg(shown);
+            }
+            final boolean res = ok;
+            runOnUiThread(() -> {
+                wpBusy = false;
+                toast(res ? L.t("Онлайн-видео включены") : AerialCatalog.failText());
+                if (isDestroyed()) return;
+                if (res && !saver) SoftVideo.request(this, f -> { if (!isDestroyed()) { bgView.refresh(prefs.bgColor()); rebuildWp(); } });
+                else rebuildWp();
+            });
+        });
+    }
     private String[] sources() {
         return new String[]{L.t("Выбрать из локальной папки"), L.t("Выбрать из онлайн-каталога")};
     }
@@ -882,26 +991,27 @@ public class SettingsActivity extends ScreenActivity {
     }
 
     private void askWpSource() {
-        String[] items = sources();
-        Prefs w = wp();
+        final Prefs w = wp();
         final boolean video = w.videoType();
-        if (video) items = new String[]{items[0]};        // видео берутся только из папки: онлайн-каталога у них нет
-        if (!w.wpBucket().isEmpty() || w.wpOnline() >= 0) items = java.util.Arrays.copyOf(items, items.length + 1);
-        if (items.length > (video ? 1 : 2)) items[items.length - 1] = L.t("Выключить автосмену");
-        int cur = w.wpOnline() >= 0 ? 1 : 0;           // откуда обои меняются сейчас
-        final int off = video ? 1 : 2;
+        String[] items = sources();
+        if (video) items = new String[]{items[0], L.t("Выбрать из онлайн-каталога")};       // видео: своя папка или онлайн-видеофоны
+        if (!w.wpBucket().isEmpty() || w.wpOnline() >= 0 || !w.wpProvider().isEmpty()) {
+            items = java.util.Arrays.copyOf(items, 3);
+            items[2] = L.t("Выключить автосмену");
+        }
+        int cur = video ? (w.wpProvider().isEmpty() ? 0 : 1) : (w.wpOnline() >= 0 ? 1 : 0);           // откуда обои меняются сейчас
         GlassDialog.menu(this, L.t(video ? "Автосмена видео" : "Автосмена обоев"), items, cur, i -> {
             if (i == 0) startActivity(new Intent(this, BgPickerActivity.class).putExtra("folders", true).putExtra("saver", page == P_SAVER).putExtra("video", video));
-            else if (i != off) {
-                askWpTheme();
+            else if (i == 1) {
+                if (video) askAerial(page == P_SAVER); else askWpTheme();
             }
             else disableWp();
         }).show();
     }
-
     private void disableWp() {
         boolean video = wp().videoType();
         wp().clearWpFolder();
+        if (video) AerialCatalog.dropNext(getApplicationContext(), page == P_SAVER);
         toast(L.t(video ? "Автосмена видео выключена" : "Автосмена обоев выключена"));
         rebuildWp();
     }
@@ -950,7 +1060,7 @@ public class SettingsActivity extends ScreenActivity {
     private void rebuildWp() {
         if (page != P_BG && page != P_SAVER) return;
         build();
-        if (wpRow != null) wpRow.requestFocus();
+        if (wpRow != null) wpRow.requestFocus(); else if (videoRow != null) videoRow.requestFocus();
     }
 
     private void keepWallpaper() {
@@ -964,7 +1074,7 @@ public class SettingsActivity extends ScreenActivity {
         if (!w.wpActive()) { toast(L.t("Сначала включите автосмену")); return; }
         if (wpBusy) return;
         wpBusy = true;
-        if (w.wpOnline() >= 0) toast(L.t("Скачивание…"));
+        if (w.wpOnline() >= 0 || !w.wpProvider().isEmpty()) toast(L.t("Скачивание…"));
         Weather.IO.execute(() -> {
             final boolean ok = Bg.wpNext(this, w);
             runOnUiThread(() -> {
@@ -1054,27 +1164,35 @@ public class SettingsActivity extends ScreenActivity {
     private void askParental() {
         final boolean has = prefs.hasPin();
         String text = L.t("Защитите приложения PIN-кодом, и запустить их без кода будет нельзя. Защита включается в меню «Все приложения»: ")
-                + L.t("выберите приложение и нажмите «Защитить PIN-кодом». PIN-код состоит из 4 цифр.");
+                + L.t("выберите приложение и нажмите «Защитить PIN-кодом». PIN-код состоит из 4 цифр или из 6 нажатий стрелок пульта: тип выбирается при задании кода.");
         if (has) text += "\n\n" + L.t("Приложений под защитой: ") + prefs.locked().size();
         String[] btns = has ? new String[]{L.t("Изменить PIN-код"), L.t("Удалить PIN-код"), L.t("Закрыть")}
                 : new String[]{L.t("Задать PIN-код"), L.t("Закрыть")};
         GlassDialog.info(this, L.t("Родительский контроль"), text, btns, i -> {
             if (!has) {
-                if (i == 0) Parental.createPin(this, prefs, this::refresh).show();
+                if (i == 0) Parental.createPin(this, prefs, this::refresh).show();      // сначала спросит тип кода
                 return;
             }
             if (i == 0) {
                 Parental.askPin(this, prefs, L.t("Изменить PIN-код"), L.t("Введите текущий PIN-код"),
-                        () -> Parental.createPin(this, prefs, this::refresh).show()).show();
+                        () -> Parental.createPin(this, prefs, this::refresh).show()).show();      // после текущего кода — выбор типа и новый код
             } else if (i == 1) {
                 Parental.askPin(this, prefs, L.t("Удалить PIN-код"), L.t("Введите текущий PIN-код"), () ->
                         GlassDialog.menu(this, L.t("Удалить PIN-код и снять защиту со всех приложений?"), new String[]{L.t("ОК"), L.t("Отмена")}, 1, k -> {
                             if (k != 0) return;
                             prefs.clearPin();
-                            refresh();
+                            build();
+                            if (col.getChildCount() > 0) col.getChildAt(0).requestFocus();
                         }).show()).show();
             }
         }).show();
+    }
+
+    private void showPinHiddenInfo() {
+        String text = prefs.pinType() == 1
+                ? L.t("Вводимые стрелки не показываются: при каждом нажатии лишь вздрагивает центральная кнопка джойстика. Всего нужно 6 нажатий (стрелки и OK). Неверный код сообщит об ошибке. Задавая код в настройках, вы будете видеть ввод.")
+                : L.t("Выбранная кнопка на цифровой клавиатуре не подсвечивается, заполняются только кружки. При каждом вводе фокус стоит на цифре 5: от неё считайте положение остальных цифр на экране. Цифры можно набирать и кнопками пульта. Задавая код в настройках, вы будете видеть выбранную кнопку.");
+        GlassDialog.info(this, L.t("Не отображать ввод PIN-кода"), text, new String[]{L.t("Понятно")}, i -> {}).show();
     }
 
     private void showKidInfo() {
@@ -1092,6 +1210,7 @@ public class SettingsActivity extends ScreenActivity {
     private void showAbout() {
         StringBuilder sb = new StringBuilder();
         sb.append(L.t("Версия: ")).append(versionName());
+        sb.append("\n").append(L.t("Сборка: ")).append(versionCode());
         sb.append("\n").append(L.t("Автор: ")).append("dns-25");
         if (!GITHUB.isEmpty()) sb.append("\nGitHub: ").append(GITHUB);
         sb.append("\n4PDA: ").append(FORUM);

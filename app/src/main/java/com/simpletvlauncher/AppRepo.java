@@ -27,6 +27,8 @@ public final class AppRepo {
         public int color;          // кэш доминантного цвета (0 = ещё не считали)
         android.graphics.Bitmap square;      // готовая картинка квадратной плитки
         android.graphics.Bitmap ownSquare, ownBanner;      // заданные пользователем (см. AppIcons)
+        public List<AppItem> kids;          // у папки — приложения в ней (pkg тогда «@f:id»)
+        public boolean isFolder() { return kids != null; }
         public ComponentName component() { return new ComponentName(pkg, cls); }
     }
 
@@ -108,7 +110,21 @@ public final class AppRepo {
     public static List<AppItem> visible(List<AppItem> all, Prefs prefs) {
         Set<String> hidden = prefs.hidden();
         Map<String, AppItem> byPkg = new HashMap<>();
-        for (AppItem a : all) if (!hidden.contains(a.pkg)) byPkg.put(a.pkg, a);
+        List<Folders.F> folders = Folders.load(prefs);      // пока папок нет, это пустой список
+        Set<String> inFolder = new HashSet<>();
+        Map<String, AppItem> by = new HashMap<>();
+        if (!folders.isEmpty()) for (AppItem a : all) by.put(a.pkg, a);
+        for (Folders.F f : folders) {
+            inFolder.addAll(f.apps);
+            AppItem fi = new AppItem();
+            fi.pkg = f.token();
+            fi.label = f.name;
+            fi.original = f.name;
+            fi.kids = new ArrayList<>();
+            for (String p : f.apps) { AppItem k = by.get(p); if (k != null && !hidden.contains(p)) fi.kids.add(k); }
+            if (!fi.kids.isEmpty()) byPkg.put(fi.pkg, fi);
+        }
+        for (AppItem a : all) if (!hidden.contains(a.pkg) && !inFolder.contains(a.pkg)) byPkg.put(a.pkg, a);
         List<AppItem> res = new ArrayList<>();
         Set<String> used = new HashSet<>();
         for (String p : prefs.order()) {
@@ -116,6 +132,7 @@ public final class AppRepo {
             if (a != null && used.add(p)) res.add(a);
         }
         for (AppItem a : all) if (byPkg.containsKey(a.pkg) && used.add(a.pkg)) res.add(a);       // новые приложения — в конец
+        for (Folders.F f : folders) if (byPkg.containsKey(f.token()) && used.add(f.token())) res.add(byPkg.get(f.token()));
         return res;
     }
 

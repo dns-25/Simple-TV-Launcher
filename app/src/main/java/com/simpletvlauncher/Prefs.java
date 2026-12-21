@@ -81,7 +81,7 @@ public class Prefs {
         Weather.units = u - 1;
     }
 
-    public static final String[] BG_MODES = {"", "Изображение", "Видеофайл", "Сплошной цвет"};
+    public static final String[] BG_MODES = {"", "Изображение", "Видео", "Сплошной цвет"};
     public static final int BG_SOLID = 3;
     /** 1 картинка, 2 видео, 3 сплошной цвет. Номер 0 был у градиентов, которых больше нет. */
     public int bgMode() {
@@ -120,7 +120,7 @@ public class Prefs {
 
     public void setBgMode(int v) { sp.edit().putInt("bgMode2", v).remove("bgHold").apply(); }
     /**
-     * Тип «Видеофайл» уже выбран, а сам файл ещё нет: на экране остаётся прежний фон, пока человек не выберет видео.
+     * Тип «Видео» уже выбран, а сам файл ещё нет: на экране остаётся прежний фон, пока человек не выберет видео.
      * bgMode() — что выбрано в настройках, bgShown() — что рисуется.
      */
     public void holdBg(int shown) { sp.edit().putInt("bgHold", shown).apply(); }
@@ -136,6 +136,14 @@ public class Prefs {
     /** Свой обработчик клавиш громкости: на прошивках, где при перехвате клавиш громкость меняется сразу на 2 шага (TCL). */
     public boolean volFix() { return sp.getBoolean("volFix", false); }
     public void setVolFix(boolean v) { sp.edit().putBoolean("volFix", v).apply(); }
+    /** Альтернативная конфигурация службы: без перехвата клавиш (громкость как в системе), «Домой» ловится по появлению стокового лаунчера. */
+    public boolean volAlt() { return sp.getBoolean("volAlt", false); }
+    public void setVolAlt(boolean v) { sp.edit().putBoolean("volAlt", v).apply(); }
+    /** Фикс удержания кнопок громкости: при нажатии громкости перехват клавиш службой спецвозможностей на несколько секунд снимается. */
+    public boolean volHold() { return false; }       // «Фикс кнопок громкости» убран из настроек (не помогал); прежнее сохранённое значение игнорируется
+    public void setVolHold(boolean v) { sp.edit().putBoolean("volHold", v).apply(); }
+    public int volHoldSec() { return Math.max(3, Math.min(15, sp.getInt("volHoldSec", 5))); }
+    public void setVolHoldSec(int v) { sp.edit().putInt("volHoldSec", Math.max(3, Math.min(15, v))).apply(); }
 
     public boolean bootHome() { return sp.getBoolean("bootHome", true); }
     public void setBootHome(boolean v) { sp.edit().putBoolean("bootHome", v).apply(); }
@@ -166,6 +174,9 @@ public class Prefs {
     public void setWakeInput(boolean v) { sp.edit().putBoolean("wakeInput", v).apply(); }
     public boolean showTitle() { return sp.getBoolean("showTitle", true); }
     public void setShowTitle(boolean v) { sp.edit().putBoolean("showTitle", v).apply(); }
+    /** Название приложения под плиткой на главном экране. */
+    public boolean showNames() { return sp.getBoolean("showNames", false); }
+    public void setShowNames(boolean v) { sp.edit().putBoolean("showNames", v).apply(); }
     public boolean showHdrs() { return sp.getBoolean("showHdrs", true); }
     public void setShowHdrs(boolean v) { sp.edit().putBoolean("showHdrs", v).apply(); }
     /** «Контрастные надписи» (см. UI.contrast). */
@@ -190,8 +201,8 @@ public class Prefs {
 
     // ---- сетка приложений ----
     /** Размер плиток: 0 авто (по числу в ряду), 1…6 — очень маленькие, маленькие, небольшие, средние, крупные, огромные. */
-    public static final String[] TILE_NAMES = {"Авто", "Очень маленькие", "Маленькие", "Небольшие", "Обычные", "Крупные", "Огромные"};
-    public static final float[] TILE_W = {0, 128, 160, 200, 260, 340, 450};      // ширина плитки в условных пикселях (экран 1920 на 1080)
+    public static final String[] TILE_NAMES = {"Авто", "Очень маленькие", "Маленькие", "Небольшие", "Обычные", "Крупные"};
+    public static final float[] TILE_W = {0, 128, 160, 200, 260, 340};      // ширина плитки в условных пикселях (экран 1920 на 1080)
     public int tileSize() {
         int v = sp.contains("tileSize2") ? sp.getInt("tileSize2", 0) : tileSizeFromOld(sp.getInt("tileSize", 0));
         return Math.max(0, Math.min(TILE_NAMES.length - 1, v));
@@ -222,8 +233,7 @@ public class Prefs {
     private static final int[] GLASS_STORED = {2, 0, 1};
     public int glass() { int v = sp.getInt("glassFx", 0); return v == 2 ? 0 : v == 1 ? 2 : 1; }
     public void setGlass(int v) { sp.edit().putInt("glassFx", GLASS_STORED[v]).apply(); }
-    /** Переход по кругу внутри ряда: с последней плитки вправо — на первую, с первой влево — на последнюю. */
-    /** «Бесконечная лента»: приложения в один ряд с горизонтальной прокруткой внутри неподвижной матовой панели. */
+   /** «Бесконечная лента»: приложения в один ряд с горизонтальной прокруткой внутри неподвижной матовой панели. */
     public boolean strip() { return sp.getBoolean("strip", false); }
     public void setStrip(boolean v) { sp.edit().putBoolean("strip", v).apply(); }
 
@@ -269,6 +279,9 @@ public class Prefs {
     public void setWallLuma(int v) { sp.edit().putInt("wallLuma", v).apply(); }
 
     /** Меню «Все приложения»: нажатие сразу открывает приложение, меню действий — по удержанию. */
+    /** В меню «Все приложения» приложения показываются сеткой квадратных значков, а не списком. */
+    public boolean menuGrid() { return sp.getBoolean("menuGrid", false); }
+    public void setMenuGrid(boolean v) { sp.edit().putBoolean("menuGrid", v).apply(); }
     public boolean oneTap() { return sp.getBoolean("oneTap", true); }
     public void setOneTap(boolean v) { sp.edit().putBoolean("oneTap", v).apply(); }
 
@@ -289,10 +302,14 @@ public class Prefs {
     public void setFontSize(int v) { sp.edit().putInt("font", v).apply(); UI.fs = FONT_K[v]; }
 
     /** Размер часов и даты на главном экране. */
-    public static final String[] CLOCK_NAMES = {"Обычный", "Крупный"};
-    private static final float[] CLOCK_K = {1f, 1.15f};
-    public int clockSize() { return Math.max(0, Math.min(CLOCK_K.length - 1, sp.getInt("clockSize", 0))); }
-    public void setClockSize(int v) { sp.edit().putInt("clockSize", v).apply(); }
+    public static final String[] CLOCK_NAMES = {"Мелкий", "Обычный", "Крупный"};
+    private static final float[] CLOCK_K = {0.86f, 1f, 1.15f};
+    /** Раньше было два размера («обычный» 0 и «крупный» 1, ключ clockSize); теперь четыре в ключе clockSize2, старое значение переносится. */
+    public int clockSize() {
+        int v = sp.contains("clockSize3") ? sp.getInt("clockSize3", 1) : sp.contains("clockSize2") ? sp.getInt("clockSize2", 2) - 1 : sp.getInt("clockSize", 0) + 1;
+        return Math.max(0, Math.min(CLOCK_K.length - 1, v));
+    }
+    public void setClockSize(int v) { sp.edit().putInt("clockSize3", v).apply(); }
     public float clockK() { return CLOCK_K[clockSize()]; }
 
     /** Размер названия приложения на главном экране: от «очень мелкого» (0) до «очень крупного» (4). Складывается с общим размером шрифта (умножается на него). */
@@ -304,7 +321,7 @@ public class Prefs {
 
     /** Форма плиток на главном экране: 0 баннеры 16:9, 1 квадратные значки со скруглёнными углами. */
     public static final String[] SHAPE_NAMES = {"Баннеры", "Квадратные значки"};
-    public static final float[] SQUARE_W = {0, 96, 120, 145, 175, 215, 260};      // сторона квадратной плитки для размеров из TILE_NAMES, в условных пикселях
+    public static final float[] SQUARE_W = {0, 96, 120, 145, 175, 215};      // сторона квадратной плитки для размеров из TILE_NAMES, в условных пикселях
     public int tileShape() { return sp.getInt("tileShape", 0) == 1 ? 1 : 0; }
     public void setTileShape(int v) { sp.edit().putInt("tileShape", v).apply(); }
 
@@ -312,7 +329,7 @@ public class Prefs {
     public static final String[] LAYOUT_NAMES = {"Баннеры, расположение по центру, три кнопки настроек снизу",
             "Квадратные значки, расположение снизу, настройки в верхней капсуле"};
     /** Форма, размер, в ряду, положение сетки, выравнивание, положение подписей, кнопки в капсуле. */
-    private static final int[][] LAYOUTS = {{0, 0, 7, 1, 0, 0, 0}, {1, 1, 15, 2, 1, 1, 1}};
+    private static final int[][] LAYOUTS = {{0, 0, 7, 1, 0, 0, 0}, {1, 2, 15, 2, 1, 1, 1}};
 
     /** Номер макета, которому настройки соответствуют сейчас, или -1. */
     public int layout() {
@@ -327,6 +344,10 @@ public class Prefs {
                 .putInt("gridAlign", v[4]).putInt("labelPos", v[5]).putBoolean("panelTop", v[6] == 1)
                 .putBoolean("showHdrs", true).putBoolean("noPanel", false).apply();
         setShowAppsBtn(true);
+        // квадратные значки: лента и название выбранного над ней; первый макет — обычная сетка без ленты и без названия над ней
+        boolean sqLayout = i == 1;
+        sp.edit().putBoolean("strip", sqLayout).putBoolean("showTitle", sqLayout).apply();
+        if (sqLayout) setShowNames(false);          // название под плиткой заменяет название над сеткой, вдвоём они не нужны
     }
 
     /** Имена, которые пользователь задал приложениям сам: пакет → имя (хранятся одной строкой JSON и попадают в резервную копию). */
@@ -395,6 +416,10 @@ public class Prefs {
     /** Без стеклянной подложки и рамки под плитками приложений: надписи и просветы тогда считаются по самим плиткам. */
     public boolean noPanel() { return sp.getBoolean("noPanel", false); }
     public void setNoPanel(boolean v) { sp.edit().putBoolean("noPanel", v).apply(); }
+    /** Без стеклянной подложки под значками в капсуле и под погодой. */
+    /** Кнопка источника сигнала всегда открывает меню лаунчера, не пытаясь вызвать системное окно (на прошивках, где то не открывается). */
+    public boolean srcOwnMenu() { return sp.getBoolean("srcOwnMenu", false); }
+    public void setSrcOwnMenu(boolean v) { sp.edit().putBoolean("srcOwnMenu", v).apply(); }
     /** Кнопки «Все приложения» и «Лаунчер» стоят вверху, нижней панели «Настройки» нет. */
     public boolean panelTop() { return sp.getBoolean("panelTop", false); }
     public void setPanelTop(boolean v) { sp.edit().putBoolean("panelTop", v).apply(); }
@@ -431,8 +456,6 @@ public class Prefs {
         else setOffOn(false);
     }
     /** Предупреждение про системную заставку уже показывалось. */
-    public boolean svWarned() { return sp.getBoolean("svWarned", false); }
-    public void setSvWarned() { sp.edit().putBoolean("svWarned", true).apply(); }
 
     /** Среди обоев не показываются картинки меньше Full HD — обычно это значки. */
     public boolean hiResOnly() { return sp.getBoolean("hiResOnly", true); }
@@ -464,14 +487,21 @@ public class Prefs {
     private String wk() { return wp + (videoType() ? "wpV" : "wp"); }
     public String wpBucket() { return sp.getString(wk() + "Bucket", ""); }
     public String wpName() { return sp.getString(wk() + "Name", ""); }
+    /** Онлайн-видеофон: «aerial:N», N — источник видео (-1 — все); только для видео. */
+    public String wpProvider() { return videoType() ? sp.getString(wk() + "Prov", "") : ""; }
+    public void setWpProvider(String comp) {
+        sp.edit().putString(wk() + "Prov", comp).remove(wk() + "Bucket").remove(wk() + "Name").remove(wk() + "Seen").remove(wk() + "Cur").apply();
+    }
+    /** Выключает только онлайн-видеофон (выбрано видео с устройства). */
+    public void clearWpProvider() { sp.edit().remove(wk() + "Prov").remove(wk() + "Seen").apply(); }
     public void setWpFolder(String bucket, String name) {
-        SharedPreferences.Editor e = sp.edit().putString(wk() + "Bucket", bucket).putString(wk() + "Name", name).remove(wk() + "Seen").remove(wk() + "Cur");
+        SharedPreferences.Editor e = sp.edit().putString(wk() + "Bucket", bucket).putString(wk() + "Name", name).remove(wk() + "Prov").remove(wk() + "Seen").remove(wk() + "Cur");
         if (!videoType()) e.remove(wp + "wpOnline");
         e.apply();
     }
     /** Выключает автосмену, из какого бы источника она ни шла (для видео — только автосмену видео). */
     public void clearWpFolder() {
-        SharedPreferences.Editor e = sp.edit().remove(wk() + "Bucket").remove(wk() + "Name").remove(wk() + "Seen").remove(wk() + "Cur");
+        SharedPreferences.Editor e = sp.edit().remove(wk() + "Bucket").remove(wk() + "Name").remove(wk() + "Prov").remove(wk() + "Seen").remove(wk() + "Cur");
         if (!videoType()) e.remove(wp + "wpOnline");
         e.apply();
     }
@@ -492,10 +522,12 @@ public class Prefs {
     public void setWpCur(long v) { sp.edit().putLong(wk() + "Cur", v).apply(); }
     public long wpLast() { return sp.getLong(wp + "wpLast", 0); }
     public void setWpLast(long v) { sp.edit().putLong(wp + "wpLast", v).apply(); }
+    /** Автосмена идёт по таймеру: онлайн-видеофон не в счёт, его ролики сменяют друг друга по окончании файла. */
+    public boolean wpTimed() { return wpActive() && wpProvider().isEmpty(); }
     /** Автосмена работает: выбрана папка (для картинки ещё и онлайн-тема), и тип фона — изображение или видео. */
     public boolean wpActive() {
         int type = saverScope() ? saverType() : bgMode();
-        return (type == 1 || type == 2) && (!wpBucket().isEmpty() || wpOnline() >= 0);
+        return (type == 1 || type == 2) && (!wpBucket().isEmpty() || wpOnline() >= 0 || !wpProvider().isEmpty());
     }
 
     /** Имя файла из интернета, который сейчас стоит обоями. */
@@ -605,8 +637,25 @@ public class Prefs {
 
     // ---- родительский контроль ----
     /** Ключи, которые не попадают в резервную копию и не меняются при восстановлении из неё. */
-    public static final String[] SECURE_KEYS = {"pinHash", "pinSalt", "lockedApps", "kidMode"};
+    public static final String[] SECURE_KEYS = {"pinHash", "pinSalt", "lockedApps", "kidMode", "pinType", "pinFails", "pinLockUntil"};
 
+    /** Три неверных кода подряд закрывают ввод на 5 минут. Возвращает 0, если ввод открыт, иначе сколько миллисекунд осталось. */
+    public long pinLeft() { return Math.max(0L, sp.getLong("pinLockUntil", 0L) - System.currentTimeMillis()); }
+    /** Учитывает попытку; true — после неё ввод закрыт. */
+    public boolean pinFail() {
+        int n = sp.getInt("pinFails", 0) + 1;
+        if (n >= 3) { sp.edit().putInt("pinFails", 0).putLong("pinLockUntil", System.currentTimeMillis() + 5 * 60 * 1000L).apply(); return true; }
+        sp.edit().putInt("pinFails", n).apply();
+        return false;
+    }
+    public void pinOk() { sp.edit().putInt("pinFails", 0).apply(); }
+
+    /** Тип PIN-кода: 0 цифры, 1 нажатия стрелок и OK на пульте. */
+    public int pinType() { return sp.getInt("pinType", 0) == 1 ? 1 : 0; }
+    public void setPinType(int v) { sp.edit().putInt("pinType", v).apply(); }
+    /** Не показывать вводимый код (кроме момента, когда код задаётся в настройках). */
+    public boolean pinHidden() { return sp.getBoolean("pinHidden", false); }
+    public void setPinHidden(boolean v) { sp.edit().putBoolean("pinHidden", v).apply(); }
     public boolean hasPin() { return !sp.getString("pinHash", "").isEmpty(); }
     public void setPin(String pin) {
         String salt = Long.toHexString(new java.security.SecureRandom().nextLong());
@@ -616,7 +665,7 @@ public class Prefs {
         return hasPin() && sp.getString("pinHash", "").equals(hashPin(sp.getString("pinSalt", ""), pin));
     }
     /** Удаляет PIN-код вместе со всеми защитами приложений. */
-    public void clearPin() { sp.edit().remove("pinHash").remove("pinSalt").remove("lockedApps").apply(); }
+    public void clearPin() { sp.edit().remove("pinHash").remove("pinSalt").remove("lockedApps").putBoolean("pinHidden", false).apply(); }
     private static String hashPin(String salt, String pin) {
         try {
             byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest((salt + ":" + pin).getBytes("UTF-8"));

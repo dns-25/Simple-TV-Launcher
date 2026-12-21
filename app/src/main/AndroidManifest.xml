@@ -39,6 +39,7 @@
             android:excludeFromRecents="true"
             android:resumeWhilePausing="true"
             android:stateNotNeeded="true"
+            android:windowSoftInputMode="adjustNothing"
             android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|locale|layoutDirection|density">
             <intent-filter>
@@ -83,11 +84,13 @@
         <activity
             android:name=".WeatherActivity"
             android:exported="false"
+            android:windowSoftInputMode="adjustPan"
             android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|density" />
         <activity
             android:name=".ManageActivity"
             android:exported="true"
+            android:windowSoftInputMode="adjustNothing"
             android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|density">
             <!-- «Меню приложений» из других программ (FastInstaller, atvTools и т. п.) просит открыть список приложений этим действием -->
@@ -97,8 +100,16 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".FolderActivity"
+            android:exported="false"
+            android:theme="@style/FolderTheme"
+            android:windowSoftInputMode="adjustNothing"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|density" />
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
+            android:windowSoftInputMode="adjustNothing"
             android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|density" />
         <activity

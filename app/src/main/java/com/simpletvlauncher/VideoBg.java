@@ -39,6 +39,7 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
     private boolean wantPlay, paused;
     private Worker worker;
     private int fails;      // сколько раз подряд декодер сорвался, так ничего толком и не показав
+    private volatile AerialCatalog.Playlist list;      // онлайн-видеофон: в конце файла вместо повтора включается следующий ролик
 
     private final Runnable retry = new Runnable() {
         @Override public void run() { if (wantPlay && !paused && worker == null && ready()) startWorker(); }
@@ -55,6 +56,9 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
         setFocusable(false);
         output();
     }
+
+    /** Онлайн-видеофон (null — обычный файл, который крутится по кругу). */
+    void setPlaylist(AerialCatalog.Playlist p) { list = p; }
 
     /** Видео уходит на экран напрямую. */
     boolean direct() { return surface != null; }
@@ -201,6 +205,30 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
         postDelayed(ghostGiveUp, 4000);        // новое видео не запустилось — кадр всё равно уходит
     }
 
+    /** Следующий ролик не скачан, и этот начинается заново: последний кадр остаётся поверх и плавно растворяется в начало, без рывка. */
+    private void loopGhost() {
+        android.view.ViewGroup parent = getParent() instanceof android.view.ViewGroup ? (android.view.ViewGroup) getParent() : null;
+        if (UI.anim == Prefs.ANIM_NONE || parent == null || worker == null || paused || !isShown() || texture == null || !texture.isAvailable() || getWidth() <= 0 || getHeight() <= 0) return;
+        Bitmap snap = null;
+        try { snap = texture.getBitmap(getWidth() / 2, getHeight() / 2); } catch (Throwable ignored) {}
+        if (snap == null) return;
+        dropGhost();
+        final android.widget.ImageView g = new android.widget.ImageView(getContext());
+        g.setImageBitmap(snap);
+        g.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        g.setFocusable(false);
+        parent.addView(g, parent.indexOfChild(this) + 1, new android.view.ViewGroup.LayoutParams(-1, -1));
+        ghost = g;
+        ghostGiveUp = () -> fadeGhost(g);
+        postDelayed(ghostGiveUp, 4000);
+    }
+
+    /** Новый круг показал первый кадр: ждавший кадр растворяется. */
+    private void loopFaded() {
+        final android.widget.ImageView g = ghost;
+        if (g != null) postDelayed(() -> fadeGhost(g), 120);
+    }
+
     private void fadeGhost(final android.widget.ImageView g) {
         if (g != ghost) return;
         removeCallbacks(ghostGiveUp);
@@ -272,6 +300,26 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
             worker = new Worker(file, new Surface(st), true);
         }
         worker.start();
+        AerialCatalog.Playlist pl = list;
+        if (pl != null) pl.prefetch();          // следующий ролик скачивается, пока идёт этот
+    }
+
+    /** Ролик закончился, и следующий уже скачан: он становится текущим, прежний плавно растворяется в новый. */
+    /** Автосмена подставила новый ролик (UI-поток). */
+    Runnable onInstalled;
+
+    private void advance(Worker w) {
+        if (worker != w) return;
+        AerialCatalog.Playlist pl = list;
+        if (pl != null && pl.install() && file != null) {
+            lastMod = -1;                       // время файла могло совпасть с прежним (секундная точность) — перечитать в любом случае
+            swapTo(file);
+            Runnable r = onInstalled;
+            if (r != null) r.run();             // рабочий стол пересчитывает подложку меню под новый ролик
+            return;
+        }
+        worker = null;                          // подменить не вышло — прежний ролик просто начинается заново
+        if (wantPlay && !paused) startWorker();
     }
 
     private void killWorker() {
@@ -345,7 +393,7 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
     Runnable firstFrame;        // один раз, когда на экране появился первый кадр
 
     private final class Worker extends Thread {
-        volatile boolean running = true, paused;
+        volatile boolean running = true, paused, handoff, loopFade;
         volatile int frames;        // сколько кадров показано
         private final File f;
         private final Surface target;
@@ -435,7 +483,7 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
                         }
                         codec.releaseOutputBuffer(out, true);
                         frames++;
-                        // у прямого вывода нет уведомления о показанном кадре
+                        if (loopFade) { loopFade = false; post(new Runnable() { @Override public void run() { if (worker == Worker.this) loopFaded(); } }); }                        // у прямого вывода нет уведомления о показанном кадре
                         if (!own && frames == 1) post(new Runnable() { @Override public void run() { if (worker == Worker.this) shown(); } });
                         lastOut = System.nanoTime();
                     }
@@ -444,6 +492,17 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
                     // и на части телевизоров через несколько кругов картинка заедала на первых кадрах или рассыпалась.
                     // На экране всё это время остаётся последний кадр.
                     if (loop) {
+                        AerialCatalog.Playlist pl = list;
+                        if (pl != null) {
+                            if (pl.ready()) { handoff = true; break; }       // следующий ролик готов — этот заканчивается
+                            pl.prefetch();                                  // ещё не скачан: пока этот идёт по кругу, пробуем снова
+                            if (own) {          // начало круга — через плавное растворение последнего кадра, а не рывком
+                                final java.util.concurrent.CountDownLatch snap = new java.util.concurrent.CountDownLatch(1);
+                                post(new Runnable() { @Override public void run() { try { loopGhost(); } finally { snap.countDown(); } } });
+                                try { snap.await(300, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException e) { if (!running) break; }
+                                loopFade = true;
+                            }
+                        }
                         codec.flush();
                         ex.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
                         offsetUs = maxPts + frameUs;
@@ -460,7 +519,8 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
                 try { if (codec != null) codec.release(); } catch (Throwable ignored) {}
                 try { ex.release(); } catch (Throwable ignored) {}
                 if (own) try { target.release(); } catch (Throwable ignored) {}
-                if (running) post(new Runnable() { @Override public void run() { workerDied(Worker.this); } });
+                if (running && handoff) post(new Runnable() { @Override public void run() { advance(Worker.this); } });
+                else if (running) post(new Runnable() { @Override public void run() { workerDied(Worker.this); } });
             }
         }
     }

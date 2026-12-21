@@ -41,24 +41,34 @@ public class GlassDialog extends Dialog {
 
     /** Открытые окна в порядке появления. */
     private static final java.util.ArrayList<GlassDialog> OPEN = new java.util.ArrayList<>();
+    static long closedAt;                       // когда закрылось последнее окно (uptime): смену обоев после него ждём не меньше секунды
+    static boolean anyOpen() { return !OPEN.isEmpty(); }
+
+    /** Сколько окон уже лежит под новым на этом экране: чем больше слоёв, тем сильнее размытие того, что видно сквозь стекло. */
+    static int layersUnder(Context a) {
+        int n = 0;
+        for (GlassDialog d : OPEN) if (d.owner == a && !d.unseen) n++;
+        return n;
+    }
 
     /** Фон экрана сменился: открытые поверх него окна сразу берут новые цвета. */
     static void wallpaperChanged(Context c) {
         if (!(c instanceof android.app.Activity)) return;
         java.util.ArrayList<GlassDialog> mine = new java.util.ArrayList<>();
-        for (GlassDialog d : OPEN) if (d.owner == c) mine.add(d);
+        for (GlassDialog d : OPEN) if (d.owner == c || d.owner instanceof FolderActivity) mine.add(d);       // окна поверх папки тоже: под ней идёт тот же рабочий стол
         for (int i = 0; i < mine.size(); i++) {     // снизу вверх: верхнему окну в снимке нужно уже обновлённое нижнее
             GlassDialog d = mine.get(i);
             if (d.backdrop != null) {
                 for (int j = i; j < mine.size(); j++) mine.get(j).unseen = true;
-                d.backdrop.retake((android.app.Activity) c);
+                d.backdrop.retake(d.owner instanceof android.app.Activity ? (android.app.Activity) d.owner : (android.app.Activity) c);
                 for (int j = i; j < mine.size(); j++) mine.get(j).unseen = false;
             }
             repaint(d.panelView);
         }
+        FolderActivity.wallpaperChanged(c);
     }
 
-    private static void repaint(View v) {
+    static void repaint(View v) {
         v.invalidate();
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
@@ -117,7 +127,11 @@ public class GlassDialog extends Dialog {
             @Override protected void dispatchDraw(android.graphics.Canvas cv) {
                 if (!unseen) super.dispatchDraw(cv);
             }
-            @Override public boolean dispatchKeyEvent(KeyEvent e) {
+            @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        return Hover.handle(getWindow(), e) || super.dispatchGenericMotionEvent(e);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
                 // Back централизован в MainActivity: оба маршрута закрывают только верхний слой.
                 if (carryKey(e)) return true;
                 if (ListCycle.key(list, e, listHasText)) return true;
@@ -135,6 +149,8 @@ public class GlassDialog extends Dialog {
                 return super.dispatchKeyEvent(e);
             }
         };
+        final android.app.Activity owner = activity;
+        overlay.setOnTouchListener((v, ev) -> MouseNav.outside(ev, overlay.getChildCount() > 0 ? overlay.getChildAt(0) : null, owner::dispatchKeyEvent));
         overlay.setClickable(true);
         overlay.setFocusable(true);
         overlay.setFocusableInTouchMode(true);
@@ -226,6 +242,14 @@ public class GlassDialog extends Dialog {
         if (!android.text.TextUtils.equals(menuMessage.getText(), text)) menuMessage.setText(text);
         int visibility = text == null || text.isEmpty() ? View.GONE : View.VISIBLE;
         if (menuMessage.getVisibility() != visibility) menuMessage.setVisibility(visibility);
+    }
+
+    /** Жёлтая сноска под списком (предупреждение об ограничении настройки). */
+    void setMenuWarning(String text) {
+        setMenuMessage(text, true);
+        menuMessage.setTextColor(0xFFFFC53D);
+        menuMessage.setMaxLines(3);
+        menuMessage.setGravity(Gravity.LEFT);
     }
 
     private View busy;
@@ -422,6 +446,19 @@ public class GlassDialog extends Dialog {
         return false;
     }
 
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (MouseNav.right(e, this::dispatchKeyEvent)) return true;      // правая кнопка мыши — «Назад»
+        View content = getWindow() == null ? null : getWindow().getDecorView().findViewById(android.R.id.content);
+        if (inlineView == null && content instanceof ViewGroup && ((ViewGroup) content).getChildCount() > 0
+                && MouseNav.outside(e, ((ViewGroup) content).getChildAt(0), this::dispatchKeyEvent)) return true;      // щелчок мимо окна закрывает его
+        return super.dispatchTouchEvent(e);
+    }
+
+    /** Окно-диалог (не накладка поверх экрана) получает события мыши само, экран под ним их не видит: наведение выбирает пункт, колесо листает. */
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        return MouseNav.wheel(e, this::dispatchKeyEvent, false, getWindow()) || Hover.handle(getWindow(), e) || super.dispatchGenericMotionEvent(e);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (carryKey(e)) return true;
         int key = e.getKeyCode();
@@ -506,6 +543,7 @@ public class GlassDialog extends Dialog {
             }
             @Override protected void onDetachedFromWindow() {
                 OPEN.remove(d);
+                closedAt = android.os.SystemClock.uptimeMillis();
                 super.onDetachedFromWindow();
             }
             @Override protected void onDraw(android.graphics.Canvas cv) {
@@ -980,6 +1018,9 @@ public class GlassDialog extends Dialog {
 
     private static class KeyCell extends GlassView {
         final boolean big;
+        boolean quiet;        // «не отображать ввод»: выбранной кнопки не видно
+        @Override public boolean isFocused() { return !quiet && super.isFocused(); }
+        void quiet(boolean q) { quiet = q; hideFocus = q; }
         KeyCell(Context c, String t, boolean big) {
             super(c);
             label = t;
@@ -996,15 +1037,146 @@ public class GlassDialog extends Dialog {
         }
     }
 
-    /**
-     * Ввод PIN-кода из 4 цифр прямо в окне лаунчера (без системной клавиатуры): цифры можно выбирать кнопками на экране
-     * или набирать цифрами на пульте. Ввели четыре цифры — они проверяются; неверный код — надпись об ошибке, ввод заново.
-     */
+    /** PIN-код вводится нажатиями на крестовину пульта (стрелки и OK): символы L, R, U, D, C. Длина — ARROW_LEN. */
+    static final int ARROW_LEN = 6;
+
+    /** Ответ проверки кода: ввод закрыт (три ошибки). Окно показывает надпись в две строки и гасит все кнопки. */
+    static final String LOCKED = "\u2063locked";
+    static String lockedText() { return L.t("Слишком много попыток,") + "\n" + L.t("повторите через пять минут"); }
+
+    private static void lockMsg(TextView msg, float s) {
+        msg.setSingleLine(false);
+        msg.setMaxLines(2);
+        msg.setText(lockedText());
+        msg.setTextColor(0xFFFF9A8A);
+        msg.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 25 * s);
+        ViewGroup.LayoutParams lp = msg.getLayoutParams();
+        lp.height = Math.round(76 * s);
+        msg.setLayoutParams(lp);
+    }
+
     public static GlassDialog pin(final Context c, String title, String hint, final PinCheck check, final Runnable ok) {
+        return pin(c, title, hint, check, ok, new Prefs(c).pinType(), false);
+    }
+
+    /** type: 0 цифры, 1 стрелки; setup — задаётся новый код (ввод тогда виден всегда, даже при включённом «не отображать ввод»). */
+    public static GlassDialog pin(final Context c, String title, String hint, final PinCheck check, final Runnable ok, int type, boolean setup) {
+        boolean hidden = !setup && new Prefs(c).pinHidden();
+        boolean pre = !setup && new Prefs(c).pinLeft() > 0;      // ввод закрыт ещё с прошлых попыток
+        return type == 1 ? pinArrows(c, title, hint, check, ok, hidden, pre) : pinDigits(c, title, hint, check, ok, hidden, pre);
+    }
+
+    private static GlassDialog pinArrows(final Context c, String title, final String hint, final PinCheck check, final Runnable ok, final boolean hidden, final boolean preLocked) {
+        final float s = UI.scale(c);
+        final StringBuilder code = new StringBuilder();
+        final boolean[] bad = {false};
+        final boolean[] locked = {preLocked};
+        final int[] lit = {-1};        // какая стрелка подсвечена (0 влево, 1 вправо, 2 вверх, 3 вниз, 4 центр); в скрытом режиме не используется
+        final GlassDialog[] ref = new GlassDialog[1];
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        final TextView msg = UI.text(c, hint, 27 * s, 0xDDFFFFFF, GlassView.REG);
+        msg.setGravity(Gravity.CENTER);
+        col.addView(msg, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(44 * s)));
+        final android.graphics.Paint dp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final View dots = new View(c) {
+            @Override protected void onDraw(android.graphics.Canvas cv) {
+                float r = 11 * s, step = 44 * s, x0 = getWidth() / 2f - (ARROW_LEN - 1) / 2f * step, y = getHeight() / 2f;
+                for (int i = 0; i < ARROW_LEN; i++) {
+                    boolean full = i < code.length();
+                    dp.setStyle(full ? android.graphics.Paint.Style.FILL : android.graphics.Paint.Style.STROKE);
+                    dp.setStrokeWidth(Math.max(2f, 2.5f * s));
+                    dp.setColor(bad[0] ? 0xFFFF7A6B : 0xFFFFFFFF);
+                    cv.drawCircle(x0 + i * step, y, r, dp);
+                }
+            }
+        };
+        col.addView(dots, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(48 * s)));
+        final float[] off = {0f};
+        final View pad = new View(c) {
+            @Override protected void onDraw(android.graphics.Canvas cv) {
+                float cx = getWidth() / 2f, cy = getHeight() / 2f, R = Math.min(getWidth(), getHeight()) / 2f - 4 * s;
+                dp.setStyle(android.graphics.Paint.Style.FILL);
+                dp.setColor(0x26FFFFFF);
+                cv.drawCircle(cx, cy, R, dp);
+                dp.setStyle(android.graphics.Paint.Style.STROKE);
+                dp.setStrokeWidth(Math.max(2f, 2f * s));
+                dp.setColor(0x80FFFFFF);
+                cv.drawCircle(cx, cy, R, dp);
+                float d = R * 0.66f, a = R * 0.17f;
+                android.graphics.Path p = new android.graphics.Path();
+                for (int k = 0; k < 4; k++) {
+                    float dx = k == 0 ? -1 : k == 1 ? 1 : 0, dy = k == 2 ? -1 : k == 3 ? 1 : 0;
+                    float px = cx + dx * d, py = cy + dy * d;
+                    p.reset();
+                    p.moveTo(px + dx * a, py + dy * a);
+                    p.lineTo(px - dx * a + dy * a, py - dy * a + dx * a);
+                    p.lineTo(px - dx * a - dy * a, py - dy * a - dx * a);
+                    p.close();
+                    dp.setStyle(android.graphics.Paint.Style.FILL);
+                    dp.setColor(lit[0] == k ? 0xFFFFFFFF : 0x99FFFFFF);
+                    cv.drawPath(p, dp);
+                }
+                dp.setStyle(android.graphics.Paint.Style.FILL);
+                dp.setColor(lit[0] == 4 ? 0xFFFFFFFF : 0x40FFFFFF);
+                cv.drawCircle(cx + off[0], cy, R * 0.30f, dp);
+                dp.setStyle(android.graphics.Paint.Style.STROKE);
+                dp.setColor(0xB3FFFFFF);
+                cv.drawCircle(cx + off[0], cy, R * 0.30f, dp);
+            }
+        };
+        col.addView(pad, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(250 * s)));
+        final Runnable unlit = new Runnable() { @Override public void run() { lit[0] = -1; pad.invalidate(); } };
+        ref[0] = base(c, title, col, s, 540);
+        if (preLocked) { lockMsg(msg, s); pad.setAlpha(0.3f); dots.setAlpha(0.3f); }
+        ref[0].setOnKeyListener(new android.content.DialogInterface.OnKeyListener() {
+            @Override public boolean onKey(android.content.DialogInterface d, int kc, KeyEvent e) {
+                int k = kc == KeyEvent.KEYCODE_DPAD_LEFT ? 0 : kc == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : kc == KeyEvent.KEYCODE_DPAD_UP ? 2
+                        : kc == KeyEvent.KEYCODE_DPAD_DOWN ? 3 : (kc == KeyEvent.KEYCODE_DPAD_CENTER || kc == KeyEvent.KEYCODE_ENTER || kc == KeyEvent.KEYCODE_NUMPAD_ENTER) ? 4 : -1;
+                if (k < 0) return false;
+                if (e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() != 0) return true;
+                if (locked[0]) return true;
+                if (bad[0]) { bad[0] = false; msg.setText(hint); msg.setTextColor(0xDDFFFFFF); }
+                if (code.length() < ARROW_LEN) code.append("LRUDC".charAt(k));
+                if (!hidden) {
+                    lit[0] = k;
+                    pad.removeCallbacks(unlit);
+                    pad.postDelayed(unlit, 160);
+                    pad.invalidate();
+                }
+                dots.invalidate();
+                if (code.length() < ARROW_LEN) return true;
+                String err = check.check(code.toString());
+                if (err == null) {
+                    ref[0].dismiss();
+                    if (ok != null) ok.run();
+                } else if (LOCKED.equals(err)) {
+                    code.setLength(0);
+                    locked[0] = true;
+                    lockMsg(msg, s);
+                    pad.setAlpha(0.3f);
+                    dots.setAlpha(0.3f);
+                    dots.invalidate();
+                } else {
+                    code.setLength(0);
+                    bad[0] = true;
+                    msg.setText(err);
+                    msg.setTextColor(0xFFFF9A8A);
+                    dots.invalidate();
+                }
+                return true;
+            }
+        });
+        return ref[0];
+    }
+
+    private static GlassDialog pinDigits(final Context c, String title, String hint, final PinCheck check, final Runnable ok, final boolean hidden, final boolean preLocked) {
         final float s = UI.scale(c);
         final StringBuilder code = new StringBuilder();
         final boolean[] bad = {false};
         final String hintText = hint;
+        final boolean[] locked = {preLocked};
+        final View[] cellsRef = new View[12];
         final GlassDialog[] ref = new GlassDialog[1];
 
         LinearLayout col = new LinearLayout(c);
@@ -1044,8 +1216,20 @@ public class GlassDialog extends Dialog {
                 dots.invalidate();
             }
         };
+        final Runnable lockDigits = new Runnable() {
+            @Override public void run() {
+                locked[0] = true;
+                lockMsg(msg, s);
+                dots.setAlpha(0.3f);
+                dots.invalidate();
+                for (View v : cellsRef) if (v != null) { v.setAlpha(0.3f); v.setEnabled(false); v.setFocusable(false); v.setClickable(false); }
+                View cur = ref[0].getCurrentFocus();
+                if (cur != null) cur.clearFocus();
+            }
+        };
         final Runnable digit = new Runnable() {
             @Override public void run() {
+                if (locked[0]) return;
                 if (bad[0]) { bad[0] = false; msg.setText(hintText); msg.setTextColor(0xDDFFFFFF); }
                 if (code.length() < 4) code.append(pending[0]);
                 dots.invalidate();
@@ -1054,6 +1238,9 @@ public class GlassDialog extends Dialog {
                 if (err == null) {
                     ref[0].dismiss();
                     if (ok != null) ok.run();
+                } else if (LOCKED.equals(err)) {
+                    code.setLength(0);
+                    lockDigits.run();
                 } else {
                     code.setLength(0);
                     bad[0] = true;
@@ -1073,6 +1260,7 @@ public class GlassDialog extends Dialog {
                 final String t = rows[r][k];
                 final boolean isDigit = t.length() == 1;
                 KeyCell cell = new KeyCell(c, isDigit ? t : L.t(t), isDigit);
+                cell.quiet(hidden);
                 cell.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         if (isDigit) { pending[0] = t.charAt(0) - '0'; digit.run(); }
@@ -1084,17 +1272,19 @@ public class GlassDialog extends Dialog {
                 lp.setMargins(Math.round(5 * s), Math.round(5 * s), Math.round(5 * s), Math.round(5 * s));
                 row.addView(cell, lp);
                 cells[r * 3 + k] = cell;
+                cellsRef[r * 3 + k] = cell;
             }
             col.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
         ref[0] = base(c, title, col, s, 540);
         ref[0].alignTitle(Math.round(5 * s));        // поле у кнопок с цифрами
         ref[0].setOnShowListener(new android.content.DialogInterface.OnShowListener() {
-            @Override public void onShow(android.content.DialogInterface d) { cells[4].requestFocus(); }
+            @Override public void onShow(android.content.DialogInterface d) { if (locked[0]) lockDigits.run(); else cells[4].requestFocus(); }
         });
         // цифры и «Стереть» с пульта
         ref[0].setOnKeyListener(new android.content.DialogInterface.OnKeyListener() {
             @Override public boolean onKey(android.content.DialogInterface d, int kc, KeyEvent e) {
+                if (locked[0] && kc != KeyEvent.KEYCODE_BACK) return true;
                 if (e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() != 0) return false;
                 int n = -1;
                 if (kc >= KeyEvent.KEYCODE_0 && kc <= KeyEvent.KEYCODE_9) n = kc - KeyEvent.KEYCODE_0;

@@ -13,8 +13,8 @@ val ksProps = Properties().apply {
     if (f.exists()) f.reader(Charsets.UTF_8).use { load(it) }
 }
 
-// РўР°Р±Р»РёС†Р° РїРµСЂРµРІРѕРґРѕРІ РїРёС€РµС‚СЃСЏ РІ translations.json РєР°Рє [СЂСѓСЃСЃРєРёР№, Р°РЅРіР»РёР№СЃРєРёР№, СѓРєСЂР°РёРЅСЃРєРёР№], Р° РІ APK СѓРµР·Р¶Р°РµС‚ Р±РµР· СЂСѓСЃСЃРєРёС… С„СЂР°Р·:
-// РІРјРµСЃС‚Рѕ РЅРёС… С‚СЂС‘С…Р±Р°Р№С‚РЅС‹Рµ РєР»СЋС‡Рё (РјР»Р°РґС€РёРµ Р±Р°Р№С‚С‹ String.hashCode), С‡РёС‚Р°РµС‚ СЌС‚Рѕ L.java.
+// Р СћР В°Р В±Р В»Р С‘РЎвЂ Р В° Р С—Р ВµРЎР‚Р ВµР Р†Р С•Р Т‘Р С•Р Р† Р С—Р С‘РЎв‚¬Р ВµРЎвЂљРЎРѓРЎРЏ Р Р† translations.json Р С”Р В°Р С” [РЎР‚РЎС“РЎРѓРЎРѓР С”Р С‘Р в„–, Р В°Р Р…Р С–Р В»Р С‘Р в„–РЎРѓР С”Р С‘Р в„–, РЎС“Р С”РЎР‚Р В°Р С‘Р Р…РЎРѓР С”Р С‘Р в„–], Р В° Р Р† APK РЎС“Р ВµР В·Р В¶Р В°Р ВµРЎвЂљ Р В±Р ВµР В· РЎР‚РЎС“РЎРѓРЎРѓР С”Р С‘РЎвЂ¦ РЎвЂћРЎР‚Р В°Р В·:
+// Р Р†Р СР ВµРЎРѓРЎвЂљР С• Р Р…Р С‘РЎвЂ¦ РЎвЂљРЎР‚РЎвЂРЎвЂ¦Р В±Р В°Р в„–РЎвЂљР Р…РЎвЂ№Р Вµ Р С”Р В»РЎР‹РЎвЂЎР С‘ (Р СР В»Р В°Р Т‘РЎв‚¬Р С‘Р Вµ Р В±Р В°Р в„–РЎвЂљРЎвЂ№ String.hashCode), РЎвЂЎР С‘РЎвЂљР В°Р ВµРЎвЂљ РЎРЊРЎвЂљР С• L.java.
 abstract class PackWords : DefaultTask() {
     @get:InputFile abstract val table: RegularFileProperty
     @get:OutputDirectory abstract val output: DirectoryProperty
@@ -22,7 +22,7 @@ abstract class PackWords : DefaultTask() {
     @TaskAction fun pack() {
         val rows = (JsonSlurper().parse(table.get().asFile, "UTF-8") as List<*>).map { row -> (row as List<*>).map { it as String } }
         val keys = rows.map { it[0].hashCode() and 0xFFFFFF }
-        check(keys.toSet().size == rows.size) { "translations.json: С„СЂР°Р·Р° Р·Р°РїРёСЃР°РЅР° РґРІР°Р¶РґС‹ РёР»Рё Сѓ РґРІСѓС… С„СЂР°Р· СЃРѕРІРїР°Р» РєР»СЋС‡" }
+        check(keys.toSet().size == rows.size) { "translations.json: РЎвЂћРЎР‚Р В°Р В·Р В° Р В·Р В°Р С—Р С‘РЎРѓР В°Р Р…Р В° Р Т‘Р Р†Р В°Р В¶Р Т‘РЎвЂ№ Р С‘Р В»Р С‘ РЎС“ Р Т‘Р Р†РЎС“РЎвЂ¦ РЎвЂћРЎР‚Р В°Р В· РЎРѓР С•Р Р†Р С—Р В°Р В» Р С”Р В»РЎР‹РЎвЂЎ" }
         val bytes = ByteArrayOutputStream()
         bytes.write(rows.size shr 8)
         bytes.write(rows.size)
@@ -51,8 +51,8 @@ android {
         minSdk = 23
         vectorDrawables.generatedDensities()
         targetSdk = 34
-        versionCode = 79
-        versionName = "2.1"
+        versionCode = 141
+        versionName = "2.2"
     }
 
     signingConfigs {

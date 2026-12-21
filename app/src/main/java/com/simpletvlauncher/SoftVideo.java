@@ -38,22 +38,34 @@ final class SoftVideo {
     static void forget(Context ctx) {
         Context c = ctx.getApplicationContext();
         // уходим с видеофона (сплошной цвет, картинка, автосмена обоев): кадр и сам видеофайл больше не нужны — освобождаем место
-        try { frameFile(c).delete(); new File(c.getFilesDir(), "bgvd.png").delete(); Bg.videoFile(c).delete(); } catch (Throwable ignored) {}
+        try { frameFile(c).delete(); keyFile(c).delete(); new File(c.getFilesDir(), "bgvd.png").delete(); Bg.videoFile(c).delete(); AerialCatalog.dropNext(c, false); } catch (Throwable ignored) {}
         cache = null; detailCache = null; cacheKey = "";
     }
 
     private static String keyOf(File video) { return video.lastModified() + ":" + video.length(); }
 
+    /** Какому видеофайлу принадлежит сохранённый кадр. Одного сравнения дат мало: заранее скачанное следующее видео старше кадра прежнего. */
+    private static File keyFile(Context c) { return new File(c.getFilesDir(), "bgv.key"); }
+
+    private static boolean keyMatches(Context c, File video) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(keyFile(c)))) { return keyOf(video).equals(r.readLine()); }
+        catch (Throwable e) { return false; }
+    }
+
     /** Детальный кадр (после request): для подложки меню на рабочем столе. */
     static Bitmap detail() { return detailCache; }
 
     /** Вернёт (в основном потоке) готовый размытый кадр или null, если видео нет или оно не читается. */
-    static void request(Context ctx, Cb cb) {
+    static void request(Context ctx, Cb cb) { request(ctx, cb, false); }
+
+    /** stale: пока считается кадр нового видео, сразу отдать прежний, чтобы экран не был чёрным; новый придёт следом. */
+    static void request(Context ctx, Cb cb, boolean stale) {
         final Context c = ctx.getApplicationContext();
         final File v = Bg.videoFile(c);
         if (!v.exists()) { cb.done(null); return; }
         final String key = keyOf(v);
         if (key.equals(cacheKey) && cache != null) { cb.done(cache); return; }
+        if (stale && cache != null) cb.done(cache);
         WAITING.add(cb);
         if (loading) return;
         loading = true;
@@ -64,7 +76,7 @@ final class SoftVideo {
                     r = readSaved(c, v);
                     if (r == null) {
                         r = extract(v);
-                        if (r != null) save(c, r[0], r[1]);
+                        if (r != null) { save(c, r[0], r[1]); writeKey(c, v); }
                     }
                 } catch (Throwable ignored) {}
                 final Bitmap[] res = r;
@@ -95,15 +107,20 @@ final class SoftVideo {
         if (sum / (3L * px.length) < 6) return null;
         Bitmap out = Bg.blurSmall(s, BLUR), det = Bg.blurSmall(s, BLUR_DETAIL);
         save(c, out, det);
+        writeKey(c, Bg.videoFile(c));
         cache = out;
         detailCache = det;
         cacheKey = keyOf(Bg.videoFile(c));
         return out;
     }
 
+    private static void writeKey(Context c, File video) {
+        try (java.io.FileWriter w = new java.io.FileWriter(keyFile(c))) { w.write(keyOf(video)); } catch (Throwable ignored) {}
+    }
+
     private static Bitmap[] readSaved(Context c, File video) {
         File a = frameFile(c);
-        if (!a.exists() || a.lastModified() < video.lastModified()) return null;      // нет или старый: видео выбрали заново
+        if (!a.exists() || a.lastModified() < video.lastModified() || !keyMatches(c, video)) return null;      // нет, старый или от другого видео: его выбрали заново
         Bitmap st = BitmapFactory.decodeFile(a.getAbsolutePath());
         if (st == null || st.getHeight() % 2 != 0) return null;
         int h = st.getHeight() / 2;
