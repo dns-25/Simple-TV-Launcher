@@ -33,10 +33,10 @@ final class SearchHelper {
 
     /** Действия, которыми голосовой поиск принимает запрос (в порядке предпочтения при запуске). */
     private static final String[] LAUNCH = {
-            "android.intent.action.WEB_SEARCH",
-            "android.speech.action.WEB_SEARCH",
-            ASSIST,
+            ASSIST,                 // помощник открывается с микрофоном; веб-поиск без запроса у части приложений — только строка ввода
             VOICE_ASSIST,
+            "android.speech.action.WEB_SEARCH",
+            "android.intent.action.WEB_SEARCH",
             GLOBAL,
     };
 
@@ -125,9 +125,45 @@ final class SearchHelper {
         return null;
     }
 
+    /**
+     * Запуск поиска. Сначала то, что нашли, — по точному экрану. Если система такой запуск не приняла (экран закрыт для чужих программ,
+     * у Google TV он меняется от версии к версии), пробуем те же действия без привязки к экрану, но в том же приложении, а штатному поиску Google
+     * в конце даём общий запрос голосового помощника — тот же путь, каким открывает его кнопка на пульте.
+     */
     static void launch(Context c, Provider p) {
-        Intent i = new Intent(p.action).setComponent(new ComponentName(p.pkg, p.cls)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        UI.start(c, i);
+        PackageManager pm = c.getPackageManager();
+        java.util.List<Intent> tries = new ArrayList<>();
+        tries.add(new Intent(p.action).setComponent(new ComponentName(p.pkg, p.cls)));
+        for (String a : LAUNCH) tries.add(new Intent(a).setPackage(p.pkg));
+        boolean google = p.pkg.equals("com.google.android.katniss") || p.pkg.equals("com.google.android.googlequicksearchbox");
+        if (google && showSystemAssist(c, p.pkg)) return;
+        if (google) {
+            tries.add(new Intent(ASSIST));
+            tries.add(new Intent(VOICE_ASSIST));
+        }
+        for (Intent i : tries) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (ASSIST.equals(i.getAction())) i.putExtra("search_type", 1);      // так поиск Android TV просят сразу слушать
+            try {
+                if (i.getComponent() == null && i.resolveActivity(pm) == null) continue;
+                c.startActivity(i);
+                return;
+            } catch (Throwable ignored) {
+                // этот способ закрыт — пробуем следующий
+            }
+        }
+        android.widget.Toast.makeText(c, L.t("Недоступно на этой приставке"), android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    /** Тот же вызов помощника, что и у кнопки микрофона на пульте: работает, когда помощником системы назначено это приложение. */
+    private static boolean showSystemAssist(Context c, String pkg) {
+        if (!(c instanceof android.app.Activity)) return false;
+        try {
+            String a = android.provider.Settings.Secure.getString(c.getContentResolver(), "assistant");
+            if (a != null && !a.isEmpty() && !a.startsWith(pkg + "/")) return false;       // помощником выбрано другое приложение
+        } catch (Throwable ignored) {}
+        try { return ((android.app.Activity) c).showAssist(null); }
+        catch (Throwable t) { return false; }
     }
 
     static String[] names(List<Provider> l) {

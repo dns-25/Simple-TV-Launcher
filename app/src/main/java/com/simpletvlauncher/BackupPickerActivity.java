@@ -203,11 +203,13 @@ public class BackupPickerActivity extends ScreenActivity {
             if (i != 0) return;
             Weather.IO.execute(() -> {
                 String err = null;
-                try { Backup.restore(this, it.uri); } catch (Exception e) { err = String.valueOf(e.getMessage()); }
+                boolean video = true;
+                try { video = Backup.restore(this, it.uri); } catch (Exception e) { err = String.valueOf(e.getMessage()); }
                 final String er = err;
+                final boolean videoLost = !video;
                 runOnUiThread(() -> {
                     if (er != null) { Toast.makeText(this, L.t("Не удалось восстановить: ") + er, Toast.LENGTH_LONG).show(); return; }
-                    Toast.makeText(this, L.t("Настройки восстановлены"), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, L.t(videoLost ? "Настройки восстановлены. Видеофон не восстанавливается: включён сплошной цвет" : "Настройки восстановлены"), videoLost ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();
                     Wake.startAsHome(this, Intent.FLAG_ACTIVITY_CLEAR_TOP);
                     finish();
                 });

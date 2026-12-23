@@ -47,7 +47,6 @@ public final class Backup {
 
     /** Создаёт копию в «Загрузках» (каждая — отдельным файлом с датой). Возвращает место сохранения. */
     public static String save(Context c) throws Exception {
-        byte[] data = build(c);
         String name = PREFIX + "-" + new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(new java.util.Date()) + ".zip";
         if (Build.VERSION.SDK_INT >= 29) {
             ContentResolver cr = c.getContentResolver();
@@ -57,11 +56,14 @@ public final class Backup {
             v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
             Uri u = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
             if (u == null) throw new Exception(L.t("не удалось создать файл"));
-            try (OutputStream o = cr.openOutputStream(u)) { o.write(data); }
+            try (OutputStream o = cr.openOutputStream(u)) { write(c, o); }
+            catch (Throwable t) { try { cr.delete(u, null, null); } catch (Throwable ignored) {} throw t; }       // недописанный файл не оставляем
         } else {
             File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             dir.mkdirs();
-            try (FileOutputStream o = new FileOutputStream(new File(dir, name))) { o.write(data); }
+            File out = new File(dir, name);
+            try (FileOutputStream o = new FileOutputStream(out)) { write(c, o); }
+            catch (Throwable t) { out.delete(); throw t; }
         }
         return L.t("Загрузки/") + name;
     }
@@ -126,7 +128,7 @@ public final class Backup {
     private static void describe(Context c, Item it) {
         try (InputStream in = c.getContentResolver().openInputStream(it.uri); ZipInputStream z = new ZipInputStream(in)) {
             ZipEntry e;
-            boolean jpg = false, mp4 = false;
+            boolean jpg = false;
             JSONObject root = null;
             while ((e = z.getNextEntry()) != null) {
                 if (e.getName().equals("prefs.json")) {
@@ -134,7 +136,6 @@ public final class Backup {
                     copy(z, bo);
                     root = new JSONObject(bo.toString("UTF-8"));
                 } else if (e.getName().equals("bg.jpg")) jpg = true;
-                else if (e.getName().equals("bg.mp4")) mp4 = true;
             }
             if (root == null) {
                 it.ok = false;
@@ -147,7 +148,7 @@ public final class Backup {
             mode = Math.max(0, Math.min(Prefs.BG_SOLID, mode));
             String bg = L.t(BG_NAMES[mode]);
             if (mode == 1 && !jpg) bg += L.t(" (файла нет)");
-            if (mode == 2 && !mp4) bg += L.t(" (файла нет)");
+            if (mode == 2) bg += L.t(" (не восстанавливается)");
             int cols = root.has("cols") ? root.getJSONObject("cols").optInt("v", 7) : 7;
             cols = Math.max(4, Math.min(12, cols));
             if (mode == 1) {
@@ -192,7 +193,8 @@ public final class Backup {
         return root.has(key) ? root.getJSONObject(key).optInt("v", def) : def;
     }
 
-    private static byte[] build(Context c) throws Exception {
+    /** Пишет копию потоком прямо в выходной файл: видео не собирается в памяти целиком. */
+    private static void write(Context c, OutputStream out) throws Exception {
         SharedPreferences sp = new Prefs(c).raw();
         JSONObject root = new JSONObject();
         java.util.List<String> secure = java.util.Arrays.asList(Prefs.SECURE_KEYS);
@@ -212,16 +214,15 @@ public final class Backup {
             } else continue;
             root.put(e.getKey(), o);
         }
-        ByteArrayOutputStream bo = new ByteArrayOutputStream();
-        try (ZipOutputStream z = new ZipOutputStream(bo)) {
+        try (ZipOutputStream z = new ZipOutputStream(new java.io.BufferedOutputStream(out, 64 * 1024))) {
             z.putNextEntry(new ZipEntry("prefs.json"));
             z.write(root.toString().getBytes("UTF-8"));
             z.closeEntry();
-            File[] extra = {new File(c.getFilesDir(), "bg.jpg"), Bg.videoFile(c)};
-            for (File f : extra) {
-                if (!f.exists()) continue;
-                z.putNextEntry(new ZipEntry(f.getName()));
-                try (FileInputStream in = new FileInputStream(f)) { copy(in, z); }
+            // видеофон в копию не кладётся: при восстановлении вместо него ставится сплошной цвет
+            File jpg = new File(c.getFilesDir(), "bg.jpg");
+            if (jpg.exists()) {
+                z.putNextEntry(new ZipEntry("bg.jpg"));
+                try (FileInputStream in = new FileInputStream(jpg)) { copy(in, z); }
                 z.closeEntry();
             }
             z.putNextEntry(new ZipEntry("icons"));      // пометка: копия знает о своих значках, при восстановлении набор заменяется ею
@@ -233,14 +234,13 @@ public final class Backup {
                 z.closeEntry();
             }
         }
-        return bo.toByteArray();
     }
 
     /** Восстанавливает из zip. Старые файлы фона заменяются тем, что в копии. */
-    public static void restore(Context c, Uri uri) throws Exception {
+    public static boolean restore(Context c, Uri uri) throws Exception {
         JSONObject root = null;
-        File jpg = new File(c.getFilesDir(), "bg.jpg.new"), mp4 = new File(c.getFilesDir(), "bg.mp4.new");
-        boolean gotJpg = false, gotMp4 = false, hasIcons = false;
+        File jpg = new File(c.getFilesDir(), "bg.jpg.new");
+        boolean gotJpg = false, hasIcons = false;
         java.util.List<String> icons = new java.util.ArrayList<>();
         try (InputStream in = c.getContentResolver().openInputStream(uri); ZipInputStream z = new ZipInputStream(in)) {
             ZipEntry e;
@@ -253,9 +253,6 @@ public final class Backup {
                 } else if (n.equals("bg.jpg")) {
                     try (FileOutputStream o = new FileOutputStream(jpg)) { copy(z, o); }
                     gotJpg = true;
-                } else if (n.equals("bg.mp4")) {
-                    try (FileOutputStream o = new FileOutputStream(mp4)) { copy(z, o); }
-                    gotMp4 = true;
                 } else if (n.equals("icons")) {
                     hasIcons = true;
                 } else if (AppIcons.isName(n)) {
@@ -298,15 +295,21 @@ public final class Backup {
         }
         ed.commit();
 
-        File bj = new File(c.getFilesDir(), "bg.jpg"), bv = Bg.videoFile(c);
+        File bj = new File(c.getFilesDir(), "bg.jpg");
         if (gotJpg) { bj.delete(); jpg.renameTo(bj); } else { bj.delete(); jpg.delete(); }
-        if (gotMp4) { bv.delete(); mp4.renameTo(bv); } else { bv.delete(); mp4.delete(); }
         Bg.clearCache();
         if (hasIcons) {      // в копиях прежних версий значков нет — тогда нынешние остаются
             for (File f : AppIcons.all(c)) if (!f.getName().endsWith(".new")) f.delete();
             for (String n : icons) new File(c.getFilesDir(), n + ".new").renameTo(new File(c.getFilesDir(), n));
             AppIcons.version++;
         }
+        // Видеофон не восстанавливается: файл и его источник забываются, ставится сплошной цвет — пока пользователь не выберет сам
+        Prefs p = new Prefs(c);
+        boolean video = p.bgMode() == 2;
+        SoftVideo.forget(c);
+        if (!video) return true;
+        p.dropToSolid();
+        return false;
     }
 
     /**
@@ -319,6 +322,7 @@ public final class Backup {
         for (String n : new String[]{"bg.jpg", "bg.jpg.tmp", "bg.jpg.new", "bg.mp4", "bg.mp4.new", "bg.tmp", "bgv.png", "bgvd.png", "sv.jpg", "sv.mp4"})
             new File(c.getFilesDir(), n).delete();
         for (File f : AppIcons.all(c)) f.delete();
+        SoftVideo.forget(c);
         AppIcons.version++;
         Bg.clearCache();
         new Prefs(c);       // начальные значения — и в настройках, и в UI

@@ -23,7 +23,9 @@ import java.net.URL;
 
 /**
  * Обновление с GitHub: всегда берётся последний выпуск (Latest). Подпись при установке поверх проверяет сам Android.
- * Сам лаунчер ничего не проверяет: сеть спрашивается только по нажатию «Проверить наличие обновлений».
+ * Сеть спрашивается по нажатию «Проверить наличие обновлений», а при включённой настройке «Проверять обновления автоматически»
+ * (по умолчанию выключена) ещё и сама, не чаще раза в 6 часов, пока рабочий стол на экране: служб и будильников нет.
+ * Найденный выпуск (номера, ссылка, описание; не сам APK) лежит в отдельном файле настроек «update», в резервную копию он не входит.
  * Из описания выпуска показывается один раздел на языке интерфейса: «What's New», «Что нового» или «Що нового».
  */
 final class Update {
@@ -41,58 +43,152 @@ final class Update {
         busy = true;
         toast(a, "Проверяю наличие обновлений…");
         new Thread(() -> {
-            String version = null, url = null, text = "";
-            int build = 0;
-            try {
-                ByteArrayOutputStream body = new ByteArrayOutputStream();
-                try (InputStream in = open(LATEST).getInputStream()) { copy(in, body); }
-                JSONObject release = new JSONObject(body.toString("UTF-8"));
-                version = release.getString("tag_name").replaceAll("^[^0-9]+", "");
-                if (!release.isNull("body")) text = release.getString("body");
-                JSONArray assets = release.getJSONArray("assets");
-                for (int i = 0; i < assets.length(); i++) {
-                    JSONObject file = assets.getJSONObject(i);
-                    if (file.getString("name").endsWith(".apk")) {
-                        url = file.getString("browser_download_url");
-                        // номер сборки стоит в имени файла после версии: SimpleTVLauncher_2.2_build85.apk
-                        java.util.regex.Matcher bm = java.util.regex.Pattern.compile("build(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(file.getString("name"));
-                        build = bm.find() ? Integer.parseInt(bm.group(1)) : 0;
-                    }
-                }
-            } catch (Exception ignored) {}
-            final String latest = version, apk = url, body = text;
-            final int latestBuild = build;
+            final Release r = fetch();
             MAIN.post(() -> {
                 busy = false;
+                if (r != null) store(a, r);
                 if (a.isFinishing() || a.isDestroyed()) return;
-                String installed = "";
-                long code = 0;
-                try {
-                    android.content.pm.PackageInfo pi = a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
-                    installed = pi.versionName;
-                    code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
-                } catch (Exception ignored) {}
-                // та же версия, но в выпуске сборка новее: это исправление ошибок, что бы ни было написано в описании выпуска
-                boolean fix = latest != null && !newer(latest, installed) && !newer(installed, latest) && latestBuild > code;
-                if (fix && apk != null) {
-                    String[] buttons = {L.t("Скачать и установить"), L.t("Отмена")};
-                    GlassDialog.notes(a, L.t("Доступна версия ") + latest + " (" + L.t("сборка ") + latestBuild + ")", L.t("Исправление ошибок текущей версии"), buttons, i -> {
-                        if (i == 0) download(a.getApplicationContext(), apk);
-                    }).show();
-                    return;
+                show(a, r);
+            });
+        }).start();
+    }
+
+    /** Последний выпуск на GitHub. */
+    private static final class Release {
+        String version, apk, body = "";
+        int build;
+    }
+
+    /** Сетевой запрос (не на главном потоке); null — GitHub недоступен. */
+    private static Release fetch() {
+        try {
+            Release r = new Release();
+            ByteArrayOutputStream body = new ByteArrayOutputStream();
+            try (InputStream in = open(LATEST).getInputStream()) { copy(in, body); }
+            JSONObject release = new JSONObject(body.toString("UTF-8"));
+            r.version = release.getString("tag_name").replaceAll("^[^0-9]+", "");
+            if (!release.isNull("body")) r.body = release.getString("body");
+            JSONArray assets = release.getJSONArray("assets");
+            for (int i = 0; i < assets.length(); i++) {
+                JSONObject file = assets.getJSONObject(i);
+                if (file.getString("name").endsWith(".apk")) {
+                    r.apk = file.getString("browser_download_url");
+                    // номер сборки стоит в имени файла после версии: SimpleTVLauncher_2.2_build85.apk
+                    java.util.regex.Matcher bm = java.util.regex.Pattern.compile("build(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(file.getString("name"));
+                    r.build = bm.find() ? Integer.parseInt(bm.group(1)) : 0;
                 }
-                if (latest == null) toast(a, NO_GITHUB);
-                else if (!newer(latest, installed)) toast(a, "Установлена последняя версия");
-                else if (apk == null) toast(a, "Не удалось скачать обновление");
-                else {
-                    String title = L.t("Доступна версия ") + latest, news = notes(body, L.code);
-                    String[] buttons = {L.t("Скачать и установить"), L.t("Отмена")};
-                    GlassDialog.OnPick pick = i -> {
-                        if (i == 0) download(a.getApplicationContext(), apk);
-                    };
-                    if (news.isEmpty()) GlassDialog.menu(a, title, buttons, pick).show();
-                    else GlassDialog.notes(a, title, news, buttons, pick).show();
-                }
+            }
+            return r;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String installedName(Context c) {
+        try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
+    }
+
+    private static long installedCode(Context c) {
+        try {
+            android.content.pm.PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+        } catch (Exception e) { return 0; }
+    }
+
+    /** Та же версия, но в выпуске сборка новее: это исправление ошибок, что бы ни было написано в описании выпуска. */
+    private static boolean fix(Context c, Release r) {
+        String installed = installedName(c);
+        return !newer(r.version, installed) && !newer(installed, r.version) && r.build > installedCode(c);
+    }
+
+    /** Есть ли в выпуске то, что можно поставить поверх установленного. */
+    private static boolean fresh(Context c, Release r) {
+        return r != null && r.apk != null && (newer(r.version, installedName(c)) || fix(c, r));
+    }
+
+    private static void show(Activity a, Release r) {
+        if (r == null) { toast(a, NO_GITHUB); return; }
+        String installed = installedName(a);
+        boolean fix = fix(a, r);
+        if (!fix && !newer(r.version, installed)) { toast(a, "Установлена последняя версия"); return; }
+        final String apk = r.apk;
+        if (apk == null) { toast(a, "Не удалось скачать обновление"); return; }
+        String title = L.t("Доступна версия ") + r.version + (fix ? " (" + L.t("сборка ") + r.build + ")" : "");
+        String news = fix ? L.t("Исправление ошибок текущей версии") : notes(r.body, L.code);
+        String[] buttons = {L.t("Скачать и установить"), L.t("Отмена")};
+        GlassDialog.OnPick pick = i -> {
+            if (i == 0) download(a.getApplicationContext(), apk);
+        };
+        if (news.isEmpty()) GlassDialog.menu(a, title, buttons, pick).show();
+        else GlassDialog.notes(a, title, news, buttons, pick).show();
+    }
+
+    // ---- автоматическая проверка ----
+    private static final long EVERY = 6 * 60 * 60 * 1000L, RETRY = 15 * 60 * 1000L;
+    private static long failedAt, checkedAt;     // только в памяти: после перезапуска лаунчера проверка идёт сразу
+
+    private static android.content.SharedPreferences store(Context c) { return c.getSharedPreferences("update", Context.MODE_PRIVATE); }
+
+    private static void store(Context c, Release r) {
+        store(c).edit().putString("version", r.version).putString("apk", r.apk)
+                .putString("body", r.body).putInt("build", r.build).apply();
+    }
+
+    private static Release stored(Context c) {
+        android.content.SharedPreferences sp = store(c);
+        Release r = new Release();
+        r.version = sp.getString("version", null);
+        if (r.version == null) return null;
+        r.apk = sp.getString("apk", null);
+        r.body = sp.getString("body", "");
+        r.build = sp.getInt("build", 0);
+        return r;
+    }
+
+    /** Уже найденное обновление ещё не установлено и уведомление о нём не скрыто: на главном экране есть что показать. Сеть не трогается. */
+    static boolean available(Context c) {
+        Release r = stored(c);
+        return fresh(c, r) && !key(r).equals(store(c).getString("hidden", ""));
+    }
+
+    private static String key(Release r) { return r.version + ":" + r.build; }
+
+    /** Окно по нажатию на плашку: что нового и три кнопки. Скрывается только этот выпуск — о следующем плашка появится снова. */
+    static void showNotice(Activity a, final Runnable onHidden) {
+        final Release r = stored(a);
+        if (!fresh(a, r)) return;
+        String title = L.t("Доступна версия ") + r.version + (fix(a, r) ? " (" + L.t("сборка ") + r.build + ")" : "");
+        String news = fix(a, r) ? L.t("Исправление ошибок текущей версии") : notes(r.body, L.code);
+        String[] buttons = {L.t("Установить"), L.t("Скрыть это уведомление"), L.t("Закрыть")};
+        GlassDialog.OnPick pick = i -> {
+            if (i == 0) download(a.getApplicationContext(), r.apk);
+            else if (i == 1) {
+                store(a).edit().putString("hidden", key(r)).apply();
+                onHidden.run();
+            }
+        };
+        if (news.isEmpty()) GlassDialog.menu(a, title, buttons, pick).show();
+        else GlassDialog.notes(a, title, news, buttons, pick).show();
+    }
+
+    /** Тихая проверка по расписанию: без тостов и окон, found вызывается, когда ответ получен. Вызывается только при включённой настройке. */
+    static void auto(Context c, Runnable found) {
+        long now = System.currentTimeMillis();
+        if (busy || (now >= checkedAt && now - checkedAt < EVERY) || (now >= failedAt && now - failedAt < RETRY)) return;
+        // сразу после включения приставки сети часто ещё нет: это не неудачная попытка, спросим на следующей минуте
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        android.net.NetworkInfo net = cm == null ? null : cm.getActiveNetworkInfo();
+        if (net == null || !net.isConnected()) return;
+        busy = true;
+        final Context app = c.getApplicationContext();
+        new Thread(() -> {
+            final Release r = fetch();
+            MAIN.post(() -> {
+                busy = false;
+                if (r == null) { failedAt = System.currentTimeMillis(); return; }
+                checkedAt = System.currentTimeMillis();
+                store(app, r);
+                found.run();
             });
         }).start();
     }

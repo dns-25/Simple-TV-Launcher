@@ -58,23 +58,6 @@ final class Backdrop {
         } catch (Throwable ignored) { stillSoft = null; stillHard = null; stillKey = ""; }
     }
 
-    /** Размытый кадр самого фона (без плиток) под скруглённой панелью в окне поверх рабочего стола; false — кадра ещё нет. */
-    static synchronized boolean drawStill(View v, Canvas c, float w, float h, float radius, int alpha, int screenW, int screenH) {
-        if (stillSoft == null) return false;
-        v.getLocationOnScreen(A);
-        R.set(0, 0, w, h);
-        PATH.reset();
-        PATH.addRoundRect(R, radius, radius, Path.Direction.CW);
-        int sc = c.save();
-        c.clipPath(PATH);
-        c.translate(-A[0], -A[1]);
-        BP.setAlpha(alpha);
-        c.drawBitmap(stillSoft, null, new RectF(0, 0, screenW, screenH), BP);
-        BP.setAlpha(255);
-        c.restoreToCount(sc);
-        return true;
-    }
-
     static synchronized boolean hasStill(String key) { return key.equals(stillKey) && stillSoft != null; }
 
     /** Подложка взята из готового кадра видео: тёмной вуали под стеклом нужно меньше, иначе меню выглядят непрозрачными. */
@@ -153,7 +136,7 @@ final class Backdrop {
         int sc = c.save();
         c.clipPath(PATH);
         c.translate(B[0] - A[0], B[1] - A[1]);
-        if (!strong && fromStill && mainScreen) BP.setAlpha(242);        // на главном экране панель 95%, кнопки непрозрачные
+        if (!strong && fromStill && mainScreen) BP.setAlpha(247);        // на главном экране панель 97%, кнопки непрозрачные
         c.drawBitmap(bm, null, new RectF(cx, 0, cx + cw, dh), BP);
         BP.setAlpha(255);
         c.restoreToCount(sc);

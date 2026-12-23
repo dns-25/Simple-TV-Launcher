@@ -16,7 +16,9 @@ import java.util.Random;
 import java.util.Set;
 
 /**
- * Онлайн-видеофоны «Aerial»: Apple, Robin Fourcade, Jetson Creative (список ссылок лежит в assets/aerial.tsv:
+ * Онлайн-видеофоны «Aerial»: Apple, Robin Fourcade, Jetson Creative. Ссылки взяты из открытых манифестов проекта
+ * Aerial Views (https://github.com/theothernt/AerialViews); код проекта не копировался. Ролики принадлежат их авторам
+ * и качаются с их серверов, в APK их нет (список ссылок лежит в assets/aerial.tsv:
  * источник, название, сцена, время суток, ссылка Full HD). Выбирается только источник: ролики сменяют друг друга по окончании файла,
  * следующий скачивается заранее (см. Playlist). Список читается только при скачивании; в памяти ничего не держится.
  */
@@ -27,6 +29,8 @@ final class AerialCatalog {
     static final String[] NAMES = {"Apple", "Robin Fourcade", "Jetson Creative"};
     static final String PREFIX = "aerial:";
     private static final long MAX_BYTES = 2000L << 20;
+    /** Серверам видео лаунчер называет себя открыто: владелец сервера видит, кто качает, и где об этом написать. */
+    private static final String AGENT = "SimpleTVLauncher (Android TV; +https://github.com/dns-25/Simple-TV-Launcher)";
 
     static final class Item {
         int src;
@@ -61,7 +65,7 @@ final class AerialCatalog {
     static int srcOf(String prov) {
         String v = prov.substring(PREFIX.length());
         for (int i = 0; i < SRC.length; i++) if (SRC[i].equals(v)) return i;
-        try {       // прежний вид «aerial:N» (до сборки 111 в списке был ещё Amazon): 1 — Amazon, убран, значит «все источники»
+        try {       // прежний вид «aerial:N» (до сборки 111): 1 — Amazon, которого нет, значит «все источники»; «amazon» из 2.3 — тоже
             int n = Integer.parseInt(v);
             return n == 1 ? -1 : n > 1 ? n - 1 : n;
         } catch (Throwable t) { return -1; }
@@ -212,6 +216,12 @@ final class AerialCatalog {
 
         boolean ready() { return nextOf(cur()).length() > 0; }
 
+        /** Через сколько менять ролик, не дожидаясь его конца, мкс; 0 — только по окончании. */
+        long cutUs() {
+            Prefs p = new Prefs(app);
+            return (saver ? p.forSaver() : p).videoCut() * 1000000L;
+        }
+
         /** Следующее видео становится текущим. */
         boolean install() {
             File c = cur(), n = nextOf(c);
@@ -279,6 +289,7 @@ final class AerialCatalog {
                     ((javax.net.ssl.HttpsURLConnection) h).setSSLSocketFactory(appleFactory());
                 h.setConnectTimeout(20000);
                 h.setReadTimeout(30000);
+                h.setRequestProperty("User-Agent", AGENT);
                 if (total > 0) h.setRequestProperty("Range", "bytes=" + total + "-");
                 int code = h.getResponseCode();
                 if (code / 100 != 2) { why = L.t("Сервер не отдал видео, код ответа:") + " " + code; return false; }

@@ -117,7 +117,9 @@ public class ManageActivity extends ScreenActivity {
         }
         if (movingRow != null) {
             if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-                if (kc == android.view.KeyEvent.KEYCODE_DPAD_UP) carryStep(-1);
+                if (grid && (kc == android.view.KeyEvent.KEYCODE_DPAD_UP || kc == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+                        || kc == android.view.KeyEvent.KEYCODE_DPAD_LEFT || kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT)) gridCarryStep(kc);
+                else if (kc == android.view.KeyEvent.KEYCODE_DPAD_UP) carryStep(-1);
                 else if (kc == android.view.KeyEvent.KEYCODE_DPAD_DOWN) carryStep(1);
                 else if (kc == android.view.KeyEvent.KEYCODE_DPAD_CENTER || kc == android.view.KeyEvent.KEYCODE_ENTER
                         || kc == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER || kc == android.view.KeyEvent.KEYCODE_BACK) {
@@ -141,6 +143,10 @@ public class ManageActivity extends ScreenActivity {
     private final java.util.HashMap<View, android.animation.Animator> sliding = new java.util.HashMap<>();
 
     private GlassView rowOf(String pkg) {
+        if (grid) {         // в сетке строка — это значок внутри ряда
+            for (List<View> line : gridLines()) for (View v : line) if (v instanceof GlassView && pkg.equals(v.getTag())) return (GlassView) v;
+            return null;
+        }
         for (int k = 0; k < col.getChildCount(); k++) {
             View v = col.getChildAt(k);
             if (v instanceof GlassView && pkg.equals(v.getTag())) return (GlassView) v;
@@ -183,6 +189,33 @@ public class ManageActivity extends ScreenActivity {
         movingRow.invalidate();
         movingRow = null;
         carryHidden = false;
+        updateSub();
+    }
+
+    /** Сетка: значок сдвигается среди закреплённых на соседнюю клетку (по ряду или между рядами); порядок записывается сразу. */
+    private void gridCarryStep(int kc) {
+        String pkg = (String) movingRow.getTag();
+        List<String> shown = new java.util.ArrayList<>();
+        for (List<View> line : gridLines()) for (View v : line) if (favRow(v)) shown.add((String) v.getTag());
+        int i = shown.indexOf(pkg), n = shown.size(), cols = Math.max(1, gridCols), j = i;
+        if (kc == android.view.KeyEvent.KEYCODE_DPAD_LEFT) j = i - 1;
+        else if (kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) j = i + 1;
+        else if (kc == android.view.KeyEvent.KEYCODE_DPAD_UP) j = i - cols;
+        else j = i + cols < n ? i + cols : i / cols < (n - 1) / cols ? n - 1 : i;      // ниже неполный ряд: на его последнюю клетку
+        if (i < 0 || j < 0 || j >= n || j == i) return;
+        shown.add(j, shown.remove(i));
+        List<String> f = prefs.favs();
+        f.removeAll(shown);
+        shown.addAll(f);            // закреплённые, которых в списке не видно, остаются после показанных
+        prefs.setFavs(shown);
+        lastPkg = pkg;
+        populate(pkg);              // сетка строится заново; значок остаётся несомым
+        GlassView cell = rowOf(pkg);
+        if (cell == null) return;
+        movingRow = cell;
+        cell.carry = true;
+        cell.invalidate();
+        cell.requestFocus();
         updateSub();
     }
 
@@ -393,7 +426,7 @@ public class ManageActivity extends ScreenActivity {
             if (ps.contains(a.pkg)) pinned++;
         }
         String text;
-        if (movingRow != null) text = L.t("Вверх и вниз — переместить · OK или «Назад» — готово");
+        if (movingRow != null) text = L.t(grid ? "Стрелки — переместить · OK или «Назад» — готово" : "Вверх и вниз — переместить · OK или «Назад» — готово");
         else if (favMode) text = L.t("OK — поднять вверх списка или убрать · удержание — меню");
         else if (hideMode) text = L.t("OK — скрыть или показать на главном экране · удержание — меню");
         else text = L.t("Всего: ") + all.size() + L.t(" · вверху этого списка: ") + pinned
@@ -517,6 +550,7 @@ public class ManageActivity extends ScreenActivity {
     // ------------------------------------------------------------ режим сетки (квадратные значки)
     private boolean grid;
     private int scrW;
+    private int gridCols = 4;   // значков в ряду сетки
     private int memCol;         // в каком столбце сетки стояли, когда ушли на кнопку: сюда же возвращаемся
 
     /** Ряд сетки: строка списка, в которой несколько значков. Сам не фокусируется. */
@@ -546,9 +580,9 @@ public class ManageActivity extends ScreenActivity {
             c.scale(k, k);
             super.drawContent(c);       // сам значок: скрытые не затемняются, о скрытости говорит только глаз
             c.restore();
-            boolean f = isFocused() && !UI.tvos;
+            boolean f = (isFocused() && !UI.tvos) || carry;
             if (f) {
-                if (prefs.glow()) {
+                if (prefs.glow() && !carry) {
                     p.setStyle(android.graphics.Paint.Style.STROKE);
                     p.setShader(null);
                     for (int g = 5; g >= 1; g--) {
@@ -562,7 +596,7 @@ public class ManageActivity extends ScreenActivity {
                 p.setStyle(android.graphics.Paint.Style.STROKE);
                 p.setShader(null);
                 p.setStrokeWidth(sw);
-                p.setColor(0xFFFFFFFF);
+                p.setColor(carry ? 0xFFFFC53D : 0xFFFFFFFF);        // несомый значок — жёлтая рамка, как у перемещаемой плитки
                 rr.set(m - sw / 2 + 1, m - sw / 2 + 1, w - m + sw / 2 - 1, h - m + sw / 2 - 1);
                 c.drawRoundRect(rr, rad + sw / 2, rad + sw / 2, p);
                 p.setStrokeWidth(gap);        // тёмный зазор внутри белой кромки: на белых значках кромка не сливается с ними
@@ -694,6 +728,7 @@ public class ManageActivity extends ScreenActivity {
     private View buildGrid(List<AppRepo.AppItem> lst, boolean menu, int visibleCount, boolean hasHidden, List<String> fav, String focusPkg) {
         float gap = 16 * s, avail = scrW - 192 * s - 24 * s, iconW = 128 * s, labelH = 34 * s;
         int cols = Math.max(4, (int) ((avail + gap) / (iconW + gap)));
+        gridCols = cols;
         int cw = Math.round((avail - (cols - 1) * gap) / cols), chh = Math.round(cw + labelH);
         View want = null;
         GridRow cur = null;
@@ -786,6 +821,10 @@ public class ManageActivity extends ScreenActivity {
     /** Сколько избранных приложений показано в списке: меньше двух — переставлять нечего. */
     private int shownFavs() {
         int n = 0;
+        if (grid) {
+            for (List<View> line : gridLines()) for (View v : line) if (favRow(v)) n++;
+            return n;
+        }
         for (int k = 0; k < col.getChildCount(); k++) if (favRow(col.getChildAt(k))) n++;
         return n;
     }
@@ -853,7 +892,7 @@ public class ManageActivity extends ScreenActivity {
                 its.add(L.t("Задать пользовательское имя")); ids.add(12);
                 its.add(L.t("Задать свою иконку")); ids.add(14);
             }
-            if (k == 2 && fv && !grid && shownFavs() > 1) { its.add(L.t("Переместить")); ids.add(10); }
+            if (k == 2 && fv && shownFavs() > 1) { its.add(L.t("Переместить")); ids.add(10); }
         }
         GlassDialog dialog = GlassDialog.menuAll(this, a.label, its.toArray(new String[0]), i -> {
             switch (ids.get(i)) {

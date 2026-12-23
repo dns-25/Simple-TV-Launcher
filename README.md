@@ -237,5 +237,8 @@ Tested on RockTek G2, Mecool KM2 Deluxe, Xiaomi TV A Pro 2026, Philips 50PUS8506
 
 </details>
 
+## Online video backgrounds
+ list of video links comes from the manifests of the [Aerial Views](https://github.com/theothernt/AerialViews) project (none of its code is used). The videos are by Apple, [Robin Fourcade](https://github.com/RobinFrcd/AerialShots) and [Jetson Creative](https://github.com/glouel/AerialCommunity); they belong to their authors, are downloaded from the authors' own servers and are not covered by this project's license. The launcher identifies itself to those servers by name.
+
 ## License
 MIT, see [LICENSE](LICENSE).

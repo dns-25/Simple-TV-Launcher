@@ -38,8 +38,6 @@ public class HomeKeyService extends AccessibilityService {
     private final Handler h = new Handler(Looper.getMainLooper());
     private String fg = "", fgCls;
     private boolean bootRun, polling;
-    private boolean volSuspended;       // перехват клавиш временно снят ради удержания кнопки громкости
-    private final Runnable resume = () -> { volSuspended = false; updateKeyFilter(); };
     private boolean homeDone;       // текущее нажатие «Домой» уже отработано, пока клавиша опускалась
     private long pollStart;
     private SharedPreferences.OnSharedPreferenceChangeListener prefL;
@@ -56,7 +54,7 @@ public class HomeKeyService extends AccessibilityService {
         try {
             AccessibilityServiceInfo info = getServiceInfo();
             if (info == null) return;
-            boolean need = !volSuspended && !new Prefs(this).volAlt() && (polling || new Prefs(this).homeKey());
+            boolean need = !new Prefs(this).volAlt() && (polling || new Prefs(this).homeKey());
             int flags = need ? (info.flags | AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS)
                     : (info.flags & ~AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS);
             if (flags == info.flags) return;
@@ -112,33 +110,11 @@ public class HomeKeyService extends AccessibilityService {
             if (!p.startsWith("com.android.systemui")) { fg = p; fgCls = e.getClassName() == null ? null : e.getClassName().toString(); }
             // альтернативная конфигурация: клавиши не перехватываются, а когда на экране появляется стоковый лаунчер — открываем свой
             Prefs pr = new Prefs(this);
-            // «Фикс кнопок громкости» (как у Projectivy): когда на экране окно телевизионного приложения, где громкость жмут чаще всего, фильтр клавиш снимается заранее
-            if (pr.volHold() && !pr.volFix() && !pr.volAlt() && !volSuspended && e.getClassName() != null && isTvWindow(p, e.getClassName().toString())) suspendKeys(pr.volHoldSec() * 1000L);
-            if ((pr.volAlt() || volSuspended) && pr.homeKey() && isStockHomeWindow(p, e.getClassName() == null ? null : e.getClassName().toString())) {
+            if (pr.volAlt() && pr.homeKey() && isStockHomeWindow(p, e.getClassName() == null ? null : e.getClassName().toString())) {
                 long now = SystemClock.elapsedRealtime();
                 if (now - altHomeAt > 250) { altHomeAt = now; openHome(); recheckHome(2); }
             }
         }
-    }
-
-    // пакеты и окна ТВ-входов у разных прошивок; список взят из того, что делает Projectivy при «Исправлении кнопок громкости»
-    private static final String[] TV_WINDOWS = {"tvplayer.tv", "tv.inputplayer", "tvinput", "tvcenter", "starlivetv", ".droidtv.playtv", ".smartdevice.livetv",
-            ".realtek.tv", ".sony.dtv.tvlin", "com.tcl.tv", "org.droidtv.zapster", "com.heytap.tv.livetv", "com.mitv.livetv", "skyworth.skyworthlivetv", "youtube.tv", ".android.tv"};
-
-    private static boolean isTvWindow(String pkg, String cls) {
-        if (pkg.equals("com.simpletvlauncher")) return false;
-        String s = (pkg + "/" + cls).toLowerCase(java.util.Locale.ROOT);
-        for (String k : TV_WINDOWS) if (s.contains(k)) return true;
-        return false;
-    }
-
-    /** Снять фильтр клавиш на ms миллисекунд: за это время удержание громкости работает как в системе, потом фильтр возвращается. */
-    private void suspendKeys(final long ms) {
-        h.post(() -> {
-            h.removeCallbacks(resume);
-            if (!volSuspended) { volSuspended = true; updateKeyFilter(); }
-            h.postDelayed(resume, ms);
-        });
     }
 
     @Override public void onInterrupt() {}
@@ -186,7 +162,7 @@ public class HomeKeyService extends AccessibilityService {
         if (left <= 0) return;
         h.postDelayed(() -> {
             Prefs pr = new Prefs(HomeKeyService.this);
-            if ((pr.volAlt() || volSuspended) && pr.homeKey() && fg != null && isStockHomeWindow(fg, fgCls)) {
+            if (pr.volAlt() && pr.homeKey() && fg != null && isStockHomeWindow(fg, fgCls)) {
                 altHomeAt = SystemClock.elapsedRealtime();
                 openHome();
                 recheckHome(left - 1);
@@ -206,17 +182,6 @@ public class HomeKeyService extends AccessibilityService {
         int key = e.getKeyCode();
         // На некоторых прошивках (TCL, Android 11) клавиша громкости, пройдя через фильтр спецвозможностей, обрабатывается дважды.
         // По желанию пользователя громкость меняем сами, ровно на один шаг за событие, а системе клавишу не отдаём.
-        if (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            Prefs vp = new Prefs(this);
-            if (!vp.volFix() && vp.volHold()) {
-                // пока клавиши идут через фильтр спецвозможностей, удержание громкости не повторяется: снимаем фильтр на заданное время,
-                // а саму нажатую клавишу отдаём системе как есть. Через post, чтобы ответ на это нажатие ушёл раньше смены настроек службы.
-                // как у Projectivy: нажатие отдаём системе как есть (громкость на ТВ часто идёт не через AudioManager, а через саму прошивку или HDMI-CEC),
-                // а фильтр клавиш снимаем на заданное время
-                suspendKeys(vp.volHoldSec() * 1000L);
-                return false;
-            }
-        }
         if ((key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN) && new Prefs(this).volFix()) {
             if (e.getAction() == KeyEvent.ACTION_DOWN) {
                 try {

@@ -141,8 +141,8 @@ public class BgPickerActivity extends ScreenActivity {
             // тип фона выбирается раньше папки: у картинок и у видео записи о папке разные
             if (saver) prefs.setSaverType(type); else prefs.setBgMode(type);
             w.setWpFolder(f.id, f.name);
-            if (!video && !saver) SoftVideo.forget(this);
             final boolean ok = Bg.wpNext(this, w);       // первые обои из папки ставятся сразу
+            if (ok && !video && !saver) SoftVideo.forget(this);
             if (!ok) {
                 w.clearWpFolder();
                 if (saver) prefs.setSaverType(before); else prefs.setBgMode(before);

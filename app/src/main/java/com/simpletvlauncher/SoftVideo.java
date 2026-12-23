@@ -38,7 +38,7 @@ final class SoftVideo {
     static void forget(Context ctx) {
         Context c = ctx.getApplicationContext();
         // уходим с видеофона (сплошной цвет, картинка, автосмена обоев): кадр и сам видеофайл больше не нужны — освобождаем место
-        try { frameFile(c).delete(); keyFile(c).delete(); new File(c.getFilesDir(), "bgvd.png").delete(); Bg.videoFile(c).delete(); AerialCatalog.dropNext(c, false); } catch (Throwable ignored) {}
+        try { frameFile(c).delete(); keyFile(c).delete(); new File(c.getFilesDir(), "bgvd.png").delete(); Bg.videoFile(c).delete(); AerialCatalog.dropNext(c, false); new Prefs(c).forgetVideo(); } catch (Throwable ignored) {}
         cache = null; detailCache = null; cacheKey = "";
     }
 

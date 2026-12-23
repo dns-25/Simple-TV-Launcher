@@ -285,7 +285,8 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
         if (worker != w) return;
         worker = null;
         if (w.frames > 30) fails = 0;       // до этого видео нормально шло — считаем попытки заново
-        if (!wantPlay || paused || fails >= RETRY_MS.length) return;       // на паузе запустим при возврате; нечитаемый файл не мучаем
+        if (!wantPlay || paused) return;       // на паузе запустим при возврате
+        if (fails >= RETRY_MS.length) { if (onDead != null) onDead.run(); return; }      // нечитаемый файл не мучаем и чёрный экран не оставляем
         removeCallbacks(retry);
         postDelayed(retry, RETRY_MS[fails++]);
     }
@@ -307,6 +308,8 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
     /** Ролик закончился, и следующий уже скачан: он становится текущим, прежний плавно растворяется в новый. */
     /** Автосмена подставила новый ролик (UI-поток). */
     Runnable onInstalled;
+    /** Ролик так и не пошёл (UI-поток). */
+    Runnable onDead;
 
     private void advance(Worker w) {
         if (worker != w) return;
@@ -433,6 +436,9 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
                 boolean wasPaused = false, ended = false;
                 int fed = 0;                        // сколько кадров отдано декодеру в этом проходе по файлу
                 long lastOut = System.nanoTime();
+                final AerialCatalog.Playlist first = list;
+                final long cutUs = first == null ? 0 : first.cutUs();      // смена онлайн-ролика по интервалу
+                long startUs = -1;
 
                 while (running) {
                     if (paused) {
@@ -486,6 +492,14 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
                         if (loopFade) { loopFade = false; post(new Runnable() { @Override public void run() { if (worker == Worker.this) loopFaded(); } }); }                        // у прямого вывода нет уведомления о показанном кадре
                         if (!own && frames == 1) post(new Runnable() { @Override public void run() { if (worker == Worker.this) shown(); } });
                         lastOut = System.nanoTime();
+                        if (cutUs > 0) {        // интервал вышел раньше конца файла; пока следующий не скачан, играем дальше
+                            if (startUs < 0) startUs = info.presentationTimeUs;
+                            AerialCatalog.Playlist pl = list;
+                            if (pl != null && info.presentationTimeUs - startUs >= cutUs && frames % 30 == 0) {
+                                if (pl.ready()) { handoff = true; break; }
+                                if (frames % 1800 == 0) pl.prefetch();
+                            }
+                        }
                     }
 
                     // Конец прохода: декодер сбрасывается и начинает файл как новый. Раньше его только перематывали без сброса,

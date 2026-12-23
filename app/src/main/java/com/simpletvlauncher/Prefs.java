@@ -140,10 +140,6 @@ public class Prefs {
     public boolean volAlt() { return sp.getBoolean("volAlt", false); }
     public void setVolAlt(boolean v) { sp.edit().putBoolean("volAlt", v).apply(); }
     /** Фикс удержания кнопок громкости: при нажатии громкости перехват клавиш службой спецвозможностей на несколько секунд снимается. */
-    public boolean volHold() { return false; }       // «Фикс кнопок громкости» убран из настроек (не помогал); прежнее сохранённое значение игнорируется
-    public void setVolHold(boolean v) { sp.edit().putBoolean("volHold", v).apply(); }
-    public int volHoldSec() { return Math.max(3, Math.min(15, sp.getInt("volHoldSec", 5))); }
-    public void setVolHoldSec(int v) { sp.edit().putInt("volHoldSec", Math.max(3, Math.min(15, v))).apply(); }
 
     public boolean bootHome() { return sp.getBoolean("bootHome", true); }
     public void setBootHome(boolean v) { sp.edit().putBoolean("bootHome", v).apply(); }
@@ -481,6 +477,16 @@ public class Prefs {
     /** Видео перед сменой копируется целиком и плавно проявляется, поэтому чаще раза в 10 секунд оно не меняется. */
     public static final long VIDEO_MIN_SEC = 10;
     public long wpIntervalMs() { return wpSec() * 1000L; }
+    /** Источник видеофона рабочего стола забывается вместе с файлом (заставки не касается). «videoSrc» — запись сборок 147–148. */
+    void forgetVideo() { sp.edit().remove("wpVProv").remove("wpVBucket").remove("wpVName").remove("wpVSeen").remove("wpVCur").remove("videoSrc").apply(); }
+    /** Видеофон из копии не восстанавливается: сплошной цвет и виньетка по умолчанию. */
+    void dropToSolid() {
+        sp.edit().remove("bgHold").remove("solid2").remove("vigSolid").commit();
+        setBgMode(BG_SOLID);
+    }
+    /** Онлайн-видео: через сколько секунд менять ролик, не дожидаясь конца; 0 — по окончании. */
+    public int videoCut() { return sp.getInt(wp + "wpVCut", 0); }
+    public void setVideoCut(int sec) { sp.edit().putInt(wp + "wpVCut", sec).apply(); }
     /** Папка с обоями для автосмены: идентификатор папки в MediaStore и её название; пусто — автосмена выключена. */
     // У видеофонов своя папка и свой список показанных: тип фона (картинка или видео) выбирает, с какими записями работают эти методы
     boolean videoType() { return (saverScope() ? saverType() : bgMode()) == 2; }
@@ -545,6 +551,13 @@ public class Prefs {
     public boolean showWeather() { return sp.getBoolean("showWeather", true); }
     public void setShowWeather(boolean v) { sp.edit().putBoolean("showWeather", v).apply(); }
     public boolean showDate() { return sp.getBoolean("date", true); }
+    /** Часы на главном экране (по умолчанию есть). Без них нет и даты, а капсула значков стоит на их месте. */
+    public boolean showClock() { return sp.getBoolean("showClock", true); }
+    public void setShowClock(boolean v) { sp.edit().putBoolean("showClock", v).apply(); }
+    public boolean dateShown() { return showClock() && showDate(); }
+    /** Проверять обновления самому (по умолчанию нет). */
+    public boolean autoUpdate() { return sp.getBoolean("autoUpdate", false); }
+    public void setAutoUpdate(boolean v) { sp.edit().putBoolean("autoUpdate", v).apply(); }
     public void setShowDate(boolean v) { sp.edit().putBoolean("date", v).apply(); }
 
     /** Цвета фона и их яркие пары — для плашек плиток без баннера. */

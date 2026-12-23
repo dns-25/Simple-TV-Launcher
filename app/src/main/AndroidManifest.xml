@@ -104,7 +104,6 @@
             android:exported="false"
             android:theme="@style/FolderTheme"
             android:windowSoftInputMode="adjustNothing"
-            android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|density" />
         <activity
             android:name=".SettingsActivity"

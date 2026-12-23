@@ -58,6 +58,7 @@ public class FolderActivity extends ScreenActivity {
     private GlassView title;
     private TextView hint;
     private BgView bgView;
+    private LiquidGlass glass;
     private int langV = L.version;
     private List<AppRepo.AppItem> all;
     private final List<AppRepo.AppItem> apps = new ArrayList<>();
@@ -85,6 +86,8 @@ public class FolderActivity extends ScreenActivity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // Android 8.0 (API 26) падает, если у прозрачного окна задана ориентация, в том числе в манифесте: папка тогда не открывалась, а лаунчер перезапускался
+        if (android.os.Build.VERSION.SDK_INT != 26) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         prefs = new Prefs(this);
         id = getIntent().getStringExtra("id");
         if (id == null || MainActivity.kidLocked(prefs)) { finish(); return; }
@@ -147,6 +150,7 @@ public class FolderActivity extends ScreenActivity {
         title.radius = 22 * s;
         title.focusScale = 1.02f;
         title.labelK = 0.5f;          // название папки крупнее подписей под плитками
+        title.baseK = 0.36f;          // у крупной надписи общая посадка на 0,39 ложилась на пиксель ниже середины строки
         title.setOnClickListener(v -> rename());
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(Math.round(panelW - 2 * mx), Math.round(72 * s));
         tl.leftMargin = panelL + Math.round(mx);
@@ -167,7 +171,8 @@ public class FolderActivity extends ScreenActivity {
         sl.leftMargin = panelL;
         root.addView(scroll, sl);
         setContentView(root);
-        LiquidGlass.watch(getWindow());
+        glass = LiquidGlass.watch(getWindow());
+        glass.hold(true);       // пока список грузится, выбран только заголовок: стекло появлялось на нём и перелетало на плитку
         open = this;
         updateHint();
     }
@@ -251,6 +256,7 @@ public class FolderActivity extends ScreenActivity {
         FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) scroll.getLayoutParams(); slp.topMargin = pt + Math.round(110 * s); slp.height = ph - Math.round(110 * s) - Math.round(16 * s); scroll.setLayoutParams(slp);
         if (want == null) want = tiles.get(0);       // при открытии фокус — на первом приложении
         want.requestFocus();
+        if (!ready) glass.hold(false);
         ready = true;
         if (panel.getRootView() != null) { View rv = (View) panel.getParent(); if (rv.getAlpha() < 1f) rv.setAlpha(1f); }
     }
@@ -367,6 +373,7 @@ public class FolderActivity extends ScreenActivity {
         GlassDialog.input(this, L.t("Название папки"), L.t("Название папки"), name, text -> {
             Folders.rename(prefs, id, text);
             populate(null);
+            MainActivity.folderRenamed();       // подпись папки на рабочем столе меняется сразу, а не после выхода из папки
         }).show();
     }
 

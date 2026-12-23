@@ -23,8 +23,6 @@ final class Folders {
 
     private Folders() {}
 
-    static boolean isToken(String pkg) { return pkg != null && pkg.startsWith(TOKEN); }
-
     static String raw(Prefs p) { return p.raw().getString(KEY, ""); }
 
     static List<F> load(Prefs p) {
@@ -67,11 +65,6 @@ final class Folders {
 
     static F byId(List<F> list, String id) {
         for (F f : list) if (f.id.equals(id)) return f;
-        return null;
-    }
-
-    static F of(List<F> list, String pkg) {
-        for (F f : list) if (f.apps.contains(pkg)) return f;
         return null;
     }
 

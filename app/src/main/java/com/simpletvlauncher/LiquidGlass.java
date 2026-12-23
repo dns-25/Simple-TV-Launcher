@@ -22,7 +22,8 @@ import android.view.Window;
  * выбранный элемент: прокрутку повторяет точно, а смену элемента или его места проходит пружиной.
  * Пока всё стоит на месте, ни одного кадра не запрашивается.
  */
-final class LiquidGlass extends View implements Choreographer.FrameCallback, ViewTreeObserver.OnPreDrawListener {
+final class LiquidGlass extends View implements Choreographer.FrameCallback, ViewTreeObserver.OnPreDrawListener,
+        ViewTreeObserver.OnWindowFocusChangeListener {
     /** Увеличение выбранной плитки и длительности. */
     static final float SCALE = 1.10f;
     /** Перелёт размера плитки: без отскока, слабый, сильный (сильный — как в версии 1.7, слабый — вдвое меньше). */
@@ -78,6 +79,7 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         host.setTag(R.id.liquid_glass, g);
         host.getOverlay().add(g);
         host.getViewTreeObserver().addOnPreDrawListener(g);
+        host.getViewTreeObserver().addOnWindowFocusChangeListener(g);
         return g;
     }
 
@@ -85,7 +87,20 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
     private void detach() {
         reset();
         host.getViewTreeObserver().removeOnPreDrawListener(this);
+        host.getViewTreeObserver().removeOnWindowFocusChangeListener(this);
         host.getOverlay().remove(this);
+    }
+
+    /** Вернулись на экран (из приложения, настроек, окна): первые переносы выбора — без перелёта, его делает не пользователь. */
+    @Override public void onWindowFocusChanged(boolean has) {
+        if (has) settleUntil = android.os.SystemClock.uptimeMillis() + RETURN_MS;
+    }
+
+    /** Слой окна, в котором лежит элемент: сам экран или меню поверх него. */
+    private View layerOf(View v) {
+        View content = host.findViewById(android.R.id.content);
+        while (v.getParent() instanceof View && v.getParent() != content) v = (View) v.getParent();
+        return v;
     }
 
     private LiquidGlass(ViewGroup host) {
@@ -122,12 +137,16 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         if (g.instantFocus) g.applyFocusScale();
         int w = g.getWidth(), h = g.getHeight();
         // Кнопки капсулы сохраняют размер кольца и при перемещении (solidFocus выключен).
-        float scale = g.floating && (g.solidFocus || g.plain) && w == h ? 0.96f : g.liquidScale();
+        // уменьшенное кольцо — только у круглых кнопок: квадратная плитка приложения (в папке) тоже w == h, и обводка выходила меньше неё
+        float scale = g.floating && (g.solidFocus || g.plain) && w == h && !(g instanceof MainActivity.AppTile) ? 0.96f : g.liquidScale();
         g.getLocationInWindow(at);
         float x = at[0] + (w / 2f + g.focusOffset()) * g.getScaleX(), y = at[1] + h * g.getScaleY() / 2f;
         boolean snapShape = g.instantFocus || !shown;
         // экран только что открылся, и фокус сразу переставили на нужный пункт (выбранное значение, меню): стекло не бежит, а проявляется на месте
-        boolean settle = settleOnOpen && shown && g != target && !g.instantFocus && android.os.SystemClock.uptimeMillis() - shownAt < SETTLE_MS;
+        // то же — при возврате на экран, пока окно ещё не получило фокус, и при входе в меню или выходе из него
+        boolean settle = shown && g != target && !g.instantFocus && (settleOnOpen && android.os.SystemClock.uptimeMillis() - shownAt < SETTLE_MS
+                || !host.hasWindowFocus() || android.os.SystemClock.uptimeMillis() < settleUntil
+                || target != null && (!target.isAttachedToWindow() || layerOf(target) != layerOf(g)));
         if (settle) snapShape = true;
         if (g.instantFocus) {
             stop(); offX = offY = 0; shown = true; shownAt = android.os.SystemClock.uptimeMillis();
@@ -168,8 +187,8 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         placeOverlay(x, y);
     }
 
-    private static final long SETTLE_MS = 600;
-    private long shownAt;
+    private static final long SETTLE_MS = 600, RETURN_MS = 350;
+    private long shownAt, settleUntil;
     private boolean settleOnOpen;
     private float spanL = Float.NaN, spanR = Float.NaN, edgeFade = 1f, fadeIn;
 
@@ -271,6 +290,13 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         stop();
         animate().cancel();
         animate().alpha(0f).setDuration(FADE_OUT).start();
+    }
+
+    /** Окно поверх экрана закрылось: его пластина исчезает вместе с ним, а не висит на месте закрытого пункта. */
+    static void release(View anyInWindow) {
+        if (anyInWindow == null) return;
+        Object g = anyInWindow.getRootView().getTag(R.id.liquid_glass);
+        if (g instanceof LiquidGlass) ((LiquidGlass) g).reset();
     }
 
     /** Убрать сразу: экран перестраивается, следующее появление будет без перелёта. */

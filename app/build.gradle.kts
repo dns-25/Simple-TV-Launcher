@@ -51,8 +51,8 @@ android {
         minSdk = 23
         vectorDrawables.generatedDensities()
         targetSdk = 34
-        versionCode = 141
-        versionName = "2.2"
+        versionCode = 153
+        versionName = "2.3"
     }
 
     signingConfigs {
