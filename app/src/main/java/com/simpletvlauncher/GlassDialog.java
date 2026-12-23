@@ -1096,16 +1096,42 @@ public class GlassDialog extends Dialog {
 
     /** Ответ проверки кода: ввод закрыт (три ошибки). Окно показывает надпись в две строки и гасит все кнопки. */
     static final String LOCKED = "\u2063locked";
-    static String lockedText() { return L.t("Слишком много попыток,") + "\n" + L.t("повторите через пять минут"); }
+    static String lockedText(long left) {
+        long sec = (left + 999) / 1000;
+        return L.t("Слишком много попыток,") + "\n" + L.t("повторите через ") + String.format(java.util.Locale.US, "%02d:%02d", sec / 60, sec % 60);
+    }
 
-    private static void lockMsg(TextView msg, float s) {
+    /** Надпись о закрытом вводе с обратным отсчётом; когда время вышло, unlock возвращает окно к вводу кода. */
+    private static void lockMsg(final TextView msg, float s, final Runnable unlock) {
+        final Prefs prefs = new Prefs(msg.getContext());
         msg.setSingleLine(false);
         msg.setMaxLines(2);
-        msg.setText(lockedText());
+        msg.setText(lockedText(prefs.pinLeft()));
+        // задержка до смены секунды; после закрытия окна отсчёт останавливается сам
+        msg.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!msg.isAttachedToWindow()) return;
+                long left = prefs.pinLeft();
+                if (left <= 0) { unlock.run(); return; }
+                msg.setText(lockedText(left));
+                msg.postDelayed(this, (left - 1) % 1000 + 1);
+            }
+        }, (prefs.pinLeft() + 999) % 1000 + 1);
         msg.setTextColor(0xFFFF9A8A);
         msg.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 25 * s);
         ViewGroup.LayoutParams lp = msg.getLayoutParams();
         lp.height = Math.round(76 * s);
+        msg.setLayoutParams(lp);
+    }
+
+    private static void unlockMsg(TextView msg, float s, String hint) {
+        msg.setMaxLines(1);
+        msg.setSingleLine(true);
+        msg.setText(hint);
+        msg.setTextColor(0xDDFFFFFF);
+        msg.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 27 * s);
+        ViewGroup.LayoutParams lp = msg.getLayoutParams();
+        lp.height = Math.round(44 * s);
         msg.setLayoutParams(lp);
     }
 
@@ -1182,7 +1208,15 @@ public class GlassDialog extends Dialog {
         col.addView(pad, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(250 * s)));
         final Runnable unlit = new Runnable() { @Override public void run() { lit[0] = -1; pad.invalidate(); } };
         ref[0] = base(c, title, col, s, 540);
-        if (preLocked) { lockMsg(msg, s); pad.setAlpha(0.3f); dots.setAlpha(0.3f); }
+        final Runnable unlockArrows = new Runnable() {
+            @Override public void run() {
+                locked[0] = false;
+                unlockMsg(msg, s, hint);
+                pad.setAlpha(1f);
+                dots.setAlpha(1f);
+            }
+        };
+        if (preLocked) { lockMsg(msg, s, unlockArrows); pad.setAlpha(0.3f); dots.setAlpha(0.3f); }
         ref[0].setOnKeyListener(new android.content.DialogInterface.OnKeyListener() {
             @Override public boolean onKey(android.content.DialogInterface d, int kc, KeyEvent e) {
                 int k = kc == KeyEvent.KEYCODE_DPAD_LEFT ? 0 : kc == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : kc == KeyEvent.KEYCODE_DPAD_UP ? 2
@@ -1207,7 +1241,7 @@ public class GlassDialog extends Dialog {
                 } else if (LOCKED.equals(err)) {
                     code.setLength(0);
                     locked[0] = true;
-                    lockMsg(msg, s);
+                    lockMsg(msg, s, unlockArrows);
                     pad.setAlpha(0.3f);
                     dots.setAlpha(0.3f);
                     dots.invalidate();
@@ -1270,10 +1304,19 @@ public class GlassDialog extends Dialog {
                 dots.invalidate();
             }
         };
+        final Runnable unlockDigits = new Runnable() {
+            @Override public void run() {
+                locked[0] = false;
+                unlockMsg(msg, s, hintText);
+                dots.setAlpha(1f);
+                for (View v : cellsRef) if (v != null) { v.setAlpha(1f); v.setEnabled(true); v.setFocusable(true); v.setClickable(true); }
+                if (cellsRef[4] != null) cellsRef[4].requestFocus();
+            }
+        };
         final Runnable lockDigits = new Runnable() {
             @Override public void run() {
                 locked[0] = true;
-                lockMsg(msg, s);
+                lockMsg(msg, s, unlockDigits);
                 dots.setAlpha(0.3f);
                 dots.invalidate();
                 for (View v : cellsRef) if (v != null) { v.setAlpha(0.3f); v.setEnabled(false); v.setFocusable(false); v.setClickable(false); }
@@ -1333,8 +1376,9 @@ public class GlassDialog extends Dialog {
         ref[0] = base(c, title, col, s, 540);
         ref[0].alignTitle(Math.round(5 * s));        // поле у кнопок с цифрами
         ref[0].setOnShowListener(new android.content.DialogInterface.OnShowListener() {
-            @Override public void onShow(android.content.DialogInterface d) { if (locked[0]) lockDigits.run(); else cells[4].requestFocus(); }
+            @Override public void onShow(android.content.DialogInterface d) { if (!locked[0]) cells[4].requestFocus(); }
         });
+        if (preLocked) lockDigits.run();        // до показа окна: иначе первый кадр выходит с живой панелью
         // цифры и «Стереть» с пульта
         ref[0].setOnKeyListener(new android.content.DialogInterface.OnKeyListener() {
             @Override public boolean onKey(android.content.DialogInterface d, int kc, KeyEvent e) {

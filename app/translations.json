@@ -69,7 +69,7 @@ s centre button just shakes on each press. 6 presses are needed in total (arrows
 ["Альтернативная конфигурация","Alternative configuration","Альтернативна конфігурація"],
 ["Служба спецвозможностей перестаёт перехватывать нажатия кнопок пульта, поэтому громкость, в том числе удержание, работает как в системе. Кнопка «Домой» тогда ловится иначе: когда на экране появляется стоковый лаунчер, сразу открывается Simple TV Launcher. Из-за этого возможна короткая вспышка стокового лаунчера. Перезапуск службы не нужен.","The accessibility service stops intercepting remote key presses, so volume, including holding the button, works as in the system. The Home button is then caught differently: when the stock launcher appears on screen, Simple TV Launcher opens at once. Because of this the stock launcher may flash briefly. No need to restart the service.","Служба спецможливостей перестає перехоплювати натискання кнопок пульта, тому гучність, зокрема утримання, працює як у системі. Кнопка «Додому» тоді ловиться інакше: коли на екрані з’являється стоковий лаунчер, одразу відкривається Simple TV Launcher. Через це можливий короткий спалах стокового лаунчера. Перезапуск служби не потрібен."],
 ["Слишком много попыток,","Too many attempts,","Забагато спроб,"],
-["повторите через пять минут","try again in five minutes","повторіть через п'ять хвилин"],
+["повторите через ","try again in ","повторіть через "],
 [" скрыто"," hidden"," приховано"],
 [" поднято"," moved to top"," піднято"],
 [": нет связи с сервером. Выберите другой источник погоды в настройках",": no connection to the server. Choose another weather source in settings",": немає зв’язку із сервером. Виберіть інше джерело погоди в налаштуваннях"],
