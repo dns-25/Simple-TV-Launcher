@@ -12,9 +12,10 @@ import java.util.Locale;
 public final class VpnControl {
     private VpnControl() {}
 
-    private static final String[] HINTS = {"vpn", "amnezia", "happ", "wireguard", "v2ray", "hiddify", "clash", "nekobox",
+    // куски названий короче целого имени клиента ловят чужие приложения: «dpi» находился в «Seedpipe», «happ» — в «happy»
+    private static final String[] HINTS = {"vpn", "amnezia", "happproxy", "wireguard", "v2ray", "hiddify", "clash", "nekobox",
             "sing-box", "singbox", "openvpn", "outline", "proton", "xray", "shadowsocks", "trojan", "tunnel", "warp",
-            "dpi", "zapret", "podkop"};
+            "byedpi", "zapret", "podkop"};
 
     private static final java.util.Map<String, Boolean> VPN_SERVICE = new java.util.HashMap<>();
 

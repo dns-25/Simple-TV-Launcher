@@ -70,7 +70,11 @@ final class SearchHelper {
         }
         List<Provider> res = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        for (Map.Entry<String, Set<String>> e : acts.entrySet()) {
+        // у приложения бывает несколько таких экранов (у Ugoos подсказки для текстового поиска и отдельно распознавание речи):
+        // берётся тот, что принимает самое «голосовое» действие из LAUNCH, а не первый попавшийся
+        List<Map.Entry<String, Set<String>>> screens = new ArrayList<>(acts.entrySet());
+        java.util.Collections.sort(screens, (a, b) -> rank(a.getValue()) - rank(b.getValue()));
+        for (Map.Entry<String, Set<String>> e : screens) {
             Set<String> s = e.getValue();
             ResolveInfo ri = infos.get(e.getKey());
             String pkg = ri.activityInfo.packageName;
@@ -103,6 +107,11 @@ final class SearchHelper {
         java.text.Collator col = java.text.Collator.getInstance();
         java.util.Collections.sort(res, (a, b) -> col.compare(a.label, b.label));
         return res;
+    }
+
+    private static int rank(Set<String> s) {
+        for (int i = 0; i < LAUNCH.length; i++) if (s.contains(LAUNCH[i])) return i;
+        return LAUNCH.length;
     }
 
     @SuppressWarnings("deprecation")

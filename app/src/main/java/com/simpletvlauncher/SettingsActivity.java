@@ -451,8 +451,8 @@ public class SettingsActivity extends ScreenActivity {
         }
     }
 
-    private static final int[] CUT_SEC = {0, 180, 300};
-    private static final String[] CUT_NAMES = {"По завершению видео", "3 минуты", "5 минут"};
+    private static final int[] CUT_SEC = {0, 60, 120, 180, 240, 300};
+    private static final String[] CUT_NAMES = {"По завершению видео", "1 минута", "2 минуты", "3 минуты", "4 минуты", "5 минут"};
 
     private GlassView cutRow;
 
