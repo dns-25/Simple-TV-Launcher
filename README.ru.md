@@ -238,7 +238,7 @@ keyPassword=...
 </details>
 
 ## Онлайн-видеофоны
- ссылок на ролики взят из манифестов проекта [Aerial Views](https://github.com/theothernt/AerialViews) (его код не используется). Ролики — Apple, [Robin Fourcade](https://github.com/RobinFrcd/AerialShots) и [Jetson Creative](https://github.com/glouel/AerialCommunity); они принадлежат авторам, скачиваются с их серверов и не подпадают под лицензию этого проекта. Серверам лаунчер представляется своим именем.
+ Ссылки на ролики взяты из манифестов проекта [Aerial Views](https://github.com/theothernt/AerialViews) (его код не используется). Ролики — Apple, [Robin Fourcade](https://github.com/RobinFrcd/AerialShots) и [Jetson Creative](https://github.com/glouel/AerialCommunity); они принадлежат авторам, скачиваются с их серверов и не подпадают под лицензию этого проекта. Серверам лаунчер представляется своим именем.
 
 ## Лицензия
 MIT, см. [LICENSE](LICENSE).
