@@ -26,7 +26,7 @@
 </details>
 
 <details>
-<summary><h3>Можливості</h3></summary>
+<summary><b>Можливості</b></summary>
 
 **Безкоштовний, легкий і швидкий.** Без каналів, рекомендацій, зайвих сервісів та реклами.
 
@@ -81,7 +81,7 @@
 </details>
 
 <details>
-<summary><h3>Встановлення</h3></summary>
+<summary><b><a id="встановлення"></a>Встановлення</b></summary>
 
 Найзручніше ставити лаунчер прямо зі смартфона через ADB — застосунком **[atvTools](https://4pda.to/forum/index.php?showtopic=1116078)** або **[FastInstaller](https://4pda.to/forum/index.php?showtopic=1118973)** (посилання ведуть на 4PDA, російською). Комп'ютер, флешка та root не потрібні.
 
@@ -152,7 +152,7 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 </details>
 
 <details>
-<summary><h3>Відомі проблеми</h3></summary>
+<summary><b><a id="відомі-проблеми"></a>Відомі проблеми</b></summary>
 
 ### 1. Затримки та «залипання» кнопок пульта
 На деяких пристроях після надання доступу до спеціальних можливостей і ввімкнення обробника кнопки «Додому» з'являються затримки та «залипання» кнопок пульта в усіх застосунках. Проблема не саме в Simple TV Launcher, а в особливостях роботи Android TV: щоб кнопка «Додому» вела в наш лаунчер, службі треба перехоплювати натискання клавіш буквально в усіх застосунках. Через це навіть на потужних пристроях можливі підвисання (в автора проявилися на телевізорі Philips 50PUS8506/60).
@@ -203,7 +203,7 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 </details>
 
 <details>
-<summary><h3>Шпалери</h3></summary>
+<summary><b>Шпалери</b></summary>
 
 Добірка шпалер для головного екрана: [Google Диск](https://drive.google.com/file/d/1ou_BwechTGbiR9tA5E9WUOuZsPeq6Zew/). Колір і фактура шпалер впливають на вигляд усього лаунчера, тож спробуйте поєднувати їх із розмиттям, затемненням і насиченістю. Відеофони можна взяти, наприклад, [тут](https://ihaqdonate.com/resources/backgrounds); краще конвертувати їх у mp4: так вони менше важать, і лаунчер їх точно побачить. Шпалери та відеофони достатньо покласти у внутрішню пам'ять, застосунок знайде їх сам.
 
@@ -212,7 +212,7 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 </details>
 
 <details>
-<summary><h3>Збірка</h3></summary>
+<summary><b>Збірка</b></summary>
 
 Потрібні Android Studio (або JDK 17+ і Android SDK) та Gradle 9.x.
 
@@ -238,7 +238,7 @@ keyPassword=...
 </details>
 
 <details>
-<summary><h3>Онлайн-відеофони</h3></summary>
+<summary><b>Онлайн-відеофони</b></summary>
 
 Список посилань на ролики взято з маніфестів проєкту [Aerial Views](https://github.com/theothernt/AerialViews) (його код не використовується). Ролики — Apple, [Robin Fourcade](https://github.com/RobinFrcd/AerialShots) та [Jetson Creative](https://github.com/glouel/AerialCommunity); вони належать авторам, завантажуються з їхніх серверів і не підпадають під ліцензію цього проєкту. Серверам лаунчер представляється своїм ім'ям.
 
@@ -247,7 +247,7 @@ keyPassword=...
 </details>
 
 <details>
-<summary><h3>Ліцензія</h3></summary>
+<summary><b>Ліцензія</b></summary>
 
 MIT, див. [LICENSE](LICENSE).
 
