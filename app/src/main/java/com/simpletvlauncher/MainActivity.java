@@ -444,13 +444,21 @@ public class MainActivity extends Activity {
         Frost.bg = bg;
         root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
         saver = new Saver(this, root, new Saver.Host() {
-            @Override public void starting() { liquid.hold(true); }      // стеклянная пластина лежит поверх окна и перекрыла бы заставку
+            @Override public void starting() { liquid.hold(true); saverSeen = true; }      // стеклянная пластина лежит поверх окна и перекрыла бы заставку
             @Override public void covered() {
-                MainActivity.this.video.stop();
+                MainActivity.this.video.suspend();
                 // поверхность прямого вывода лежит под окном и иначе просвечивала бы сквозь видео заставки
                 if (MainActivity.this.video.direct()) MainActivity.this.video.setVisibility(View.GONE);
             }
-            @Override public void restore() { liquid.hold(false); applyBackground(); }
+            @Override public void restore() {
+                liquid.hold(false);
+                if (saverSeen) {        // сразу после заставки фон не меняется, даже если срок вышел или следующий ролик уже скачан
+                    saverSeen = false;
+                    wpCalmUntil = android.os.SystemClock.uptimeMillis() + AFTER_SAVER_MS;
+                    MainActivity.this.video.holdChange(AFTER_SAVER_MS);
+                }
+                applyBackground();
+            }
             @Override public boolean blocked() { return saverBlocked(); }
             @Override public void hold() { MainActivity.this.video.pause(); }
         }, false);
@@ -751,6 +759,9 @@ public class MainActivity extends Activity {
     }
 
     private boolean wpBusy;
+    private static final long AFTER_SAVER_MS = 60000;
+    private boolean saverSeen;
+    private long wpCalmUntil;
 
     private void rotateWallpaper() {
         if (wpBusy || !resumed) return;
@@ -778,6 +789,7 @@ public class MainActivity extends Activity {
 
     /** Менять обои на экране нельзя: открыто меню, папка или Bluetooth, либо они закрылись меньше секунды назад. */
     private boolean wpHold() {
+        if (saver.view != null || android.os.SystemClock.uptimeMillis() < wpCalmUntil) return true;       // под заставкой и сразу после неё
         if (!resumed || folderUp || FolderActivity.isOpen() || GlassDialog.anyOpen() || (dialog != null && dialog.isShowing()) || bluetoothOpen()) return true;
         long quiet = Math.max(GlassDialog.closedAt, resumeAt);
         return android.os.SystemClock.uptimeMillis() - quiet < 1000;

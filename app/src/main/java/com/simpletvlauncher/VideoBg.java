@@ -38,6 +38,9 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
     private int vw, vh;
     private boolean wantPlay, paused;
     private Worker worker;
+    private long resumeUs = -1;     // с какого места продолжить ролик после заставки; -1 — с начала
+    private File resumeFile;
+    private long holdUntil;         // до этого времени (uptimeMillis) следующий онлайн-ролик не подставляется
     private int fails;      // сколько раз подряд декодер сорвался, так ничего толком и не показав
     private volatile AerialCatalog.Playlist list;      // онлайн-видеофон: в конце файла вместо повтора включается следующий ролик
 
@@ -168,6 +171,7 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
         if (file != null && f != null && file.equals(f) && file.lastModified() == lastMod) return;
         boolean was = worker != null;
         killWorker();
+        resumeUs = -1;                          // другой или переписанный файл: запомненное место к нему не относится
         file = f;
         lastMod = f == null ? 0 : f.lastModified();
         vw = vh = 0;
@@ -273,8 +277,23 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
         if (worker != null) worker.paused = true;
     }
 
-    public void stop() {
-        dropGhost();
+    /**
+     * Под заставкой: декодер освобождается, но запоминается место в ролике, и после заставки он продолжается с того же кадра
+     * (последний кадр всё это время остаётся на TextureView). При прямом выводе поверхность пересоздаётся с первым кадром
+     * ролика поверх, поэтому там ролик, как и раньше, начинается с начала.
+     */
+    void suspend() {
+        Worker w = worker;
+        if (w != null && texture != null && w.posUs > 0) { resumeUs = w.posUs; resumeFile = file; }
+        stop();
+    }
+
+    /** Пока не прошло ms, онлайн-ролик не меняется: после заставки смена фона не должна бросаться в глаза. */
+    void holdChange(long ms) { holdUntil = android.os.SystemClock.uptimeMillis() + ms; }
+
+    private boolean changeHeld() { return android.os.SystemClock.uptimeMillis() < holdUntil; }
+
+    public void stop() {        dropGhost();
         wantPlay = false;
         removeCallbacks(retry);
         killWorker();
@@ -299,7 +318,9 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
             SurfaceTexture st = texture.getSurfaceTexture();
             if (st == null) return;
             worker = new Worker(file, new Surface(st), true);
+            if (resumeUs > 0 && file.equals(resumeFile)) worker.skipUs = resumeUs;
         }
+        resumeUs = -1;
         worker.start();
         AerialCatalog.Playlist pl = list;
         if (pl != null) pl.prefetch();          // следующий ролик скачивается, пока идёт этот
@@ -398,6 +419,8 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
     private final class Worker extends Thread {
         volatile boolean running = true, paused, handoff, loopFade;
         volatile int frames;        // сколько кадров показано
+        volatile long posUs;        // место последнего показанного кадра в файле
+        long skipUs;                // кадры раньше этого места декодируются, но не показываются
         private final File f;
         private final Surface target;
         private final boolean own;          // поверхность создана нами и нами же освобождается
@@ -418,6 +441,7 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
                 }
                 if (track < 0) return;
                 ex.selectTrack(track);
+                if (skipUs > 0) ex.seekTo(skipUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
                 final int w = fmt.getInteger(MediaFormat.KEY_WIDTH), h = fmt.getInteger(MediaFormat.KEY_HEIGHT);
                 int rot = fmt.containsKey("rotation-degrees") ? fmt.getInteger("rotation-degrees") : 0;
                 final boolean sw = rot == 90 || rot == 270;
@@ -477,7 +501,14 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
                         loop = true;
                         if (info.size == 0) { codec.releaseOutputBuffer(out, false); out = -1; }
                     }
+                    if (out >= 0 && skipUs > 0 && !loop && info.presentationTimeUs - offsetUs < skipUs) {      // догоняем место остановки
+                        codec.releaseOutputBuffer(out, false);
+                        lastOut = System.nanoTime();
+                        out = -1;
+                    }
                     if (out >= 0) {
+                        skipUs = 0;
+                        posUs = info.presentationTimeUs - offsetUs;
                         long now = System.nanoTime();
                         if (baseNs < 0) baseNs = now - info.presentationTimeUs * 1000L;
                         long target = baseNs + info.presentationTimeUs * 1000L;
@@ -496,7 +527,7 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
                             if (startUs < 0) startUs = info.presentationTimeUs;
                             AerialCatalog.Playlist pl = list;
                             if (pl != null && info.presentationTimeUs - startUs >= cutUs && frames % 30 == 0) {
-                                if (pl.ready()) { handoff = true; break; }
+                                if (pl.ready() && !changeHeld()) { handoff = true; break; }
                                 if (frames % 1800 == 0) pl.prefetch();
                             }
                         }
@@ -506,9 +537,10 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
                     // и на части телевизоров через несколько кругов картинка заедала на первых кадрах или рассыпалась.
                     // На экране всё это время остаётся последний кадр.
                     if (loop) {
+                        skipUs = 0;
                         AerialCatalog.Playlist pl = list;
                         if (pl != null) {
-                            if (pl.ready()) { handoff = true; break; }       // следующий ролик готов — этот заканчивается
+                            if (pl.ready() && !changeHeld()) { handoff = true; break; }       // следующий ролик готов — этот заканчивается
                             pl.prefetch();                                  // ещё не скачан: пока этот идёт по кругу, пробуем снова
                             if (own) {          // начало круга — через плавное растворение последнего кадра, а не рывком
                                 final java.util.concurrent.CountDownLatch snap = new java.util.concurrent.CountDownLatch(1);

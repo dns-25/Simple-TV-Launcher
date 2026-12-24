@@ -444,7 +444,7 @@ public class Prefs {
         else setSaverOn(false);
     }
     public boolean offOn() { return sp.getBoolean("offEnabled", sp.getLong("offSec", 0) > 0); }
-    public long offTime() { long v = sp.getLong("offSec", 0); return v > 0 ? v : 3600; }
+    public long offTime() { long v = sp.getLong("offSec", 0); return v > 0 ? v : 900; }
     public void setOffOn(boolean v) { sp.edit().putLong("offSec", offTime()).putBoolean("offEnabled", v).apply(); }
     public long offSec() { return offOn() ? offTime() : 0; }
     public void setOffSec(long v) {
