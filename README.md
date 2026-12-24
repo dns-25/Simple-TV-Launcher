@@ -4,7 +4,7 @@
 
 A beautiful, fast home screen for any TV box or television running Android 6.0 or newer. Make it your own: tile size and placement, folders, font, animations, wallpapers or a live video background. The launcher shows the weather, starts a screensaver and turns the TV off on a timer, opens the right HDMI input and hides apps behind a PIN. No ads or recommendations, only what you chose yourself.
 
-**Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [How to Install](#how-to-install) · [Known issues](#known-issues)
+**Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [How to Install](https://4pda.to/forum/index.php?showtopic=1129772&view=findpost&p=146117268) · [Known issues](https://4pda.to/forum/index.php?showtopic=1129772&view=findpost&p=146114485)
 
 <img width="1920" height="1080" alt="photo_1_2026-11-20_23-49-09" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />
 

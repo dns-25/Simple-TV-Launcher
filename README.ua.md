@@ -4,7 +4,7 @@
 
 Гарний і швидкий домашній екран для будь-якої приставки або телевізора на Android 6.0 і новіше. Налаштуйте все під себе: розмір і розташування плиток, теки, шрифт, анімації, шпалери або живий відеофон. Лаунчер покаже погоду, увімкне заставку й вимкне ТВ за таймером, відкриє потрібний HDMI-вхід, сховає застосунки під PIN-код. Жодної реклами та рекомендацій, лише те, що ви вибрали самі.
 
-**Завантажити:** [остання версія в Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Обговорення (російською):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [Встановлення](#встановлення) · [Відомі проблеми](#відомі-проблеми)
+**Завантажити:** [остання версія в Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Обговорення (російською):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [Встановлення](https://4pda.to/forum/index.php?showtopic=1129772&view=findpost&p=146117268) · [Відомі проблеми](https://4pda.to/forum/index.php?showtopic=1129772&view=findpost&p=146114485)
 
 <img width="1920" height="1080" alt="photo_1_2026-11-20_23-49-09" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />
 
