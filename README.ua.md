@@ -4,6 +4,8 @@
 
 Гарний і швидкий домашній екран для будь-якої приставки або телевізора на Android 6.0 і новіше. Налаштуйте все під себе: розмір і розташування плиток, теки, шрифт, анімації, шпалери або живий відеофон. Лаунчер покаже погоду, увімкне заставку й вимкне ТВ за таймером, відкриє потрібний HDMI-вхід, сховає застосунки під PIN-код. Жодної реклами та рекомендацій, лише те, що ви вибрали самі.
 
+**Завантажити:** [остання версія в Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Обговорення (російською):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [Встановлення](#встановлення) · [Відомі проблеми](#відомі-проблеми)
+
 <img width="1920" height="1080" alt="photo_1_2026-11-20_23-49-09" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />
 
 <details>
@@ -23,10 +25,8 @@
 
 </details>
 
-**Завантажити:** [остання версія в Releases](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Обговорення (російською):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [Встановлення](#встановлення) · [Відомі проблеми](#відомі-проблеми)
-
 <details>
-<summary><b>Можливості</b></summary>
+<summary><h3>Можливості</h3></summary>
 
 **Безкоштовний, легкий і швидкий.** Без каналів, рекомендацій, зайвих сервісів та реклами.
 
@@ -81,7 +81,7 @@
 </details>
 
 <details>
-<summary><b>Встановлення</b></summary>
+<summary><h3>Встановлення</h3></summary>
 
 Найзручніше ставити лаунчер прямо зі смартфона через ADB — застосунком **[atvTools](https://4pda.to/forum/index.php?showtopic=1116078)** або **[FastInstaller](https://4pda.to/forum/index.php?showtopic=1118973)** (посилання ведуть на 4PDA, російською). Комп'ютер, флешка та root не потрібні.
 
@@ -152,7 +152,7 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 </details>
 
 <details>
-<summary><b>Відомі проблеми</b></summary>
+<summary><h3>Відомі проблеми</h3></summary>
 
 ### 1. Затримки та «залипання» кнопок пульта
 На деяких пристроях після надання доступу до спеціальних можливостей і ввімкнення обробника кнопки «Додому» з'являються затримки та «залипання» кнопок пульта в усіх застосунках. Проблема не саме в Simple TV Launcher, а в особливостях роботи Android TV: щоб кнопка «Додому» вела в наш лаунчер, службі треба перехоплювати натискання клавіш буквально в усіх застосунках. Через це навіть на потужних пристроях можливі підвисання (в автора проявилися на телевізорі Philips 50PUS8506/60).
@@ -203,7 +203,7 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 </details>
 
 <details>
-<summary><b>Шпалери</b></summary>
+<summary><h3>Шпалери</h3></summary>
 
 Добірка шпалер для головного екрана: [Google Диск](https://drive.google.com/file/d/1ou_BwechTGbiR9tA5E9WUOuZsPeq6Zew/). Колір і фактура шпалер впливають на вигляд усього лаунчера, тож спробуйте поєднувати їх із розмиттям, затемненням і насиченістю. Відеофони можна взяти, наприклад, [тут](https://ihaqdonate.com/resources/backgrounds); краще конвертувати їх у mp4: так вони менше важать, і лаунчер їх точно побачить. Шпалери та відеофони достатньо покласти у внутрішню пам'ять, застосунок знайде їх сам.
 
@@ -212,7 +212,7 @@ cmd package set-home-activity com.simpletvlauncher/.MainActivity
 </details>
 
 <details>
-<summary><b>Збірка</b></summary>
+<summary><h3>Збірка</h3></summary>
 
 Потрібні Android Studio (або JDK 17+ і Android SDK) та Gradle 9.x.
 
@@ -237,8 +237,42 @@ keyPassword=...
 
 </details>
 
-## Онлайн-відеофони
- посилань на ролики взято з маніфестів проєкту [Aerial Views](https://github.com/theothernt/AerialViews) (його код не використовується). Ролики — Apple, [Robin Fourcade](https://github.com/RobinFrcd/AerialShots) та [Jetson Creative](https://github.com/glouel/AerialCommunity); вони належать авторам, завантажуються з їхніх серверів і не підпадають під ліцензію цього проєкту. Серверам лаунчер представляється своїм ім'ям.
+<details>
+<summary><h3>Онлайн-відеофони</h3></summary>
 
-## Ліцензія
+Список посилань на ролики взято з маніфестів проєкту [Aerial Views](https://github.com/theothernt/AerialViews) (його код не використовується). Ролики — Apple, [Robin Fourcade](https://github.com/RobinFrcd/AerialShots) та [Jetson Creative](https://github.com/glouel/AerialCommunity); вони належать авторам, завантажуються з їхніх серверів і не підпадають під ліцензію цього проєкту. Серверам лаунчер представляється своїм ім'ям.
+
+<hr>
+
+</details>
+
+<details>
+<summary><h3>Ліцензія</h3></summary>
+
 MIT, див. [LICENSE](LICENSE).
+
+MIT License
+
+Copyright (c) 2026 dns-25
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+<hr>
+
+</details>

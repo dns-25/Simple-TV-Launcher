@@ -4,6 +4,8 @@
 
 A beautiful, fast home screen for any TV box or television running Android 6.0 or newer. Make it your own: tile size and placement, folders, font, animations, wallpapers or a live video background. The launcher shows the weather, starts a screensaver and turns the TV off on a timer, opens the right HDMI input and hides apps behind a PIN. No ads or recommendations, only what you chose yourself.
 
+**Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [How to Install](#how-to-install) · [Known issues](#known-issues)
+
 <img width="1920" height="1080" alt="photo_1_2026-11-20_23-49-09" src="https://github.com/user-attachments/assets/bdc50171-cd1f-4d2b-9eb2-0d3adc442961" />
 
 <details>
@@ -23,10 +25,8 @@ A beautiful, fast home screen for any TV box or television running Android 6.0 o
 
 </details>
 
-**Download:** [latest release](https://github.com/dns-25/Simple-TV-Launcher/releases/latest) · **Discussion (Russian):** [4PDA](https://4pda.to/forum/index.php?showtopic=1129772) · [How to Install](#how-to-install) · [Known issues](#known-issues)
-
 <details>
-<summary><b>Features</b></summary>
+<summary><h3>Features</h3></summary>
 
 **Free, lightweight and fast.** No channels, no recommendations, no extra services and no ads.
 
@@ -81,7 +81,7 @@ The widget expands for long city names. The first line shows "Feels like −22 �
 </details>
 
 <details>
-<summary><b>How to Install</b></summary>
+<summary><h3>How to Install</h3></summary>
 
 The easiest way is to install the launcher straight from your smartphone over ADB, using **[atvTools](https://4pda.to/forum/index.php?showtopic=1116078)** or **[FastInstaller](https://4pda.to/forum/index.php?showtopic=1118973)** (the links lead to 4PDA, in Russian). No computer, USB stick or root needed.
 
@@ -152,7 +152,7 @@ Install the new apk over the old one in any of these ways; your settings are kep
 </details>
 
 <details>
-<summary><b>Known issues</b></summary>
+<summary><h3>Known issues</h3></summary>
 
 ### 1. Remote control lag and "stuck" buttons
 On some devices, after accessibility access is granted and Home button handling is on, the remote lags and its buttons "stick" in every app. This is not specific to Simple TV Launcher but to how Android TV works: for Home to open our launcher, the service has to intercept key presses in all apps. Even powerful devices can stutter because of that (the author saw it on a Philips 50PUS8506/60).
@@ -203,7 +203,7 @@ On some TCL televisions the volume jumps by two steps per press while the access
 </details>
 
 <details>
-<summary><b>Wallpapers</b></summary>
+<summary><h3>Wallpapers</h3></summary>
 
 A [wallpaper pack on Google Drive](https://drive.google.com/file/d/1ou_BwechTGbiR9tA5E9WUOuZsPeq6Zew/) for the home screen. Their color and texture shape the look of the whole launcher, so try them together with blur, dimming and saturation. Video backgrounds can be found, for example, [here](https://ihaqdonate.com/resources/backgrounds); converting them to mp4 keeps them small and makes sure the launcher picks them up. Just put wallpapers and video backgrounds into internal storage and the app will find them.
 
@@ -212,7 +212,7 @@ A [wallpaper pack on Google Drive](https://drive.google.com/file/d/1ou_BwechTGbi
 </details>
 
 <details>
-<summary><b>Build</b></summary>
+<summary><h3>Build</h3></summary>
 
 Requires Android Studio (or JDK 17+ and the Android SDK) and Gradle 9.x.
 
@@ -237,8 +237,42 @@ Tested on RockTek G2, Mecool KM2 Deluxe, Xiaomi TV A Pro 2026, Philips 50PUS8506
 
 </details>
 
-## Online video backgrounds
- list of video links comes from the manifests of the [Aerial Views](https://github.com/theothernt/AerialViews) project (none of its code is used). The videos are by Apple, [Robin Fourcade](https://github.com/RobinFrcd/AerialShots) and [Jetson Creative](https://github.com/glouel/AerialCommunity); they belong to their authors, are downloaded from the authors' own servers and are not covered by this project's license. The launcher identifies itself to those servers by name.
+<details>
+<summary><h3>Online video backgrounds</h3></summary>
 
-## License
+The list of video links comes from the manifests of the [Aerial Views](https://github.com/theothernt/AerialViews) project (none of its code is used). The videos are by Apple, [Robin Fourcade](https://github.com/RobinFrcd/AerialShots) and [Jetson Creative](https://github.com/glouel/AerialCommunity); they belong to their authors, are downloaded from the authors' own servers and are not covered by this project's license. The launcher identifies itself to those servers by name.
+
+<hr>
+
+</details>
+
+<details>
+<summary><h3>License</h3></summary>
+
 MIT, see [LICENSE](LICENSE).
+
+MIT License
+
+Copyright (c) 2026 dns-25
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+<hr>
+
+</details>
