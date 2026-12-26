@@ -72,9 +72,9 @@ public class FolderActivity extends ScreenActivity {
     private int folderStep() {
         int ts = prefs.tileSize();
         if (ts == 0) {
-            if (prefs.strip()) ts = sq ? 2 : 4;      // как считает рабочий стол в «авто» с лентой
-            else {      // обычная сетка: ступень, ближайшая к ширине плитки при выбранном числе в ряду
-                int n = Math.max(1, prefs.cols());
+            if (prefs.strip() && prefs.stripCols() == 0) ts = sq ? 2 : 4;      // как считает рабочий стол в «авто» с лентой
+            else {      // ступень, ближайшая к ширине плитки при выбранном числе в ряду
+                int n = Math.max(1, prefs.strip() ? prefs.stripCols() : prefs.cols());
                 float w = (W / s - 192f - (n - 1) * 24f) / n;
                 float[] tab = sq ? Prefs.SQUARE_W : Prefs.TILE_W;
                 ts = 1;
@@ -93,7 +93,7 @@ public class FolderActivity extends ScreenActivity {
         if (id == null || MainActivity.kidLocked(prefs)) { finish(); return; }
         s = UI.scale(this);
         W = getResources().getDisplayMetrics().widthPixels;
-        sq = prefs.tileShape() == 1;
+        sq = prefs.tileShape() != Prefs.SHAPE_BANNER;
         H = getResources().getDisplayMetrics().heightPixels;
         cols = sq ? 4 : 3;
         mx = 30 * s;
@@ -193,6 +193,12 @@ public class FolderActivity extends ScreenActivity {
     }
 
     private void reload() {
+        final List<AppRepo.AppItem> known = all == null ? MainActivity.knownApps() : null;
+        if (known != null) {        // первое открытие: список уже есть у рабочего стола. После первой раскладки, чтобы стекло выбора встало на место
+            all = known;
+            panel.post(() -> { if (!isDestroyed()) populate(null); });
+            return;
+        }
         Weather.IO.execute(() -> {
             final List<AppRepo.AppItem> l = AppRepo.loadAll(this);
             runOnUiThread(() -> {
@@ -228,7 +234,7 @@ public class FolderActivity extends ScreenActivity {
         moving = false;
         carried = null;
         updateHint();
-        float rad = sq ? th * 0.23f : 22 * s;
+        float rad = prefs.tileShape() == Prefs.SHAPE_ROUND ? tw / 2f : sq ? th * 0.23f : 22 * s;
         Tile want = null;
         for (int i = 0; i < apps.size(); i++) {
             final AppRepo.AppItem it = apps.get(i);
@@ -321,6 +327,7 @@ public class FolderActivity extends ScreenActivity {
         Tile(AppRepo.AppItem a) {
             super(FolderActivity.this, a, prefs.tileColor());
             square = sq;
+            round = prefs.tileShape() == Prefs.SHAPE_ROUND;
             plain = true;
             floating = true;
             focusScale = 1.08f;

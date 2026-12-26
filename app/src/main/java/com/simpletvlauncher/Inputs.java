@@ -107,6 +107,22 @@ final class Inputs {
 
     static boolean xiaomi() { return "xiaomi".equalsIgnoreCase(android.os.Build.MANUFACTURER) || hyperOs(); }
 
+    /** Телевизор на Fire OS (Toshiba, Insignia, TCL… с Fire TV). */
+    static boolean fireOs(Context c) {
+        try { if (c.getPackageManager().hasSystemFeature("amazon.hardware.fire_tv")) return true; } catch (Throwable ignored) {}
+        return "amazon".equalsIgnoreCase(android.os.Build.MANUFACTURER);
+    }
+
+    /** Яндекс ТВ (YaOS): входы там показывает «ТВ» Яндекса. */
+    static boolean yandex(Context c) {
+        for (String p : new String[]{YANDEX_LIVE, "com.yandex.tv.home"}) {
+            try { c.getPackageManager().getPackageInfo(p, 0); return true; } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
+    private static final String YANDEX_LIVE = "com.yandex.tv.live";
+
     static boolean hyperOs() {
         try {
             Object v = Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "ro.mi.os.version.name");
@@ -117,12 +133,21 @@ final class Inputs {
     /**
      * Переключает телевизор на вход; false — ни один способ не запустился. На Xiaomi сначала идут их собственные вызовы:
      * обычный запрос Android там может открыть экран с ошибкой. На остальных — наоборот, сначала обычный запрос.
+     * Fire OS и Яндекс ТВ обычный запрос уводят не туда (настройки антенны, фильм вместо входа), для них свои вызовы.
+     * Если не запустилось ничего, вход показывается на экране самого лаунчера ({@link HdmiActivity}).
      */
     static boolean open(Context c, String id, int extraFlags) {
         final int flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK | extraFlags;
         android.net.Uri uri = null;
         try { uri = android.media.tv.TvContract.buildChannelUriForPassthroughInput(id); } catch (Throwable ignored) {}
         if (uri == null) return false;
+        if (fireOs(c))      // обычный запрос здесь открывает настройки эфирного ТВ, поэтому он не пробуется вовсе
+            return fireSwitch(c, id) || HdmiActivity.show(c, id, flags);
+        if (yandex(c)) {    // тот же адрес входа, но со схемой live-tv: его принимает плеер источников Яндекса
+            android.content.Intent live = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    uri.buildUpon().scheme("live-tv").build()).addFlags(flags);
+            if (start(c, new android.content.Intent(live).setPackage(YANDEX_LIVE)) || start(c, live)) return true;
+        }
         android.content.Intent plain = new android.content.Intent(android.content.Intent.ACTION_VIEW, uri).addFlags(flags);
         boolean xiaomi = xiaomi();
         if (!xiaomi && start(c, plain)) return true;
@@ -138,7 +163,30 @@ final class Inputs {
         }
         for (String[] s : INPUT_SCREENS)
             if (start(c, new android.content.Intent(plain).setClassName(s[0], s[1]))) return true;
-        return xiaomi && start(c, plain);
+        if (xiaomi && start(c, plain)) return true;
+        return !id.startsWith(FAKE) && HdmiActivity.show(c, id, flags);
+    }
+
+    /**
+     * Fire OS: служба Amazon переключает вход по его номеру в нумерации Amazon (не по номеру HW из идентификатора):
+     * HDMI 1–4 → 2, 3, 4, 10; AV → 11, компонентный → 12, VGA → 13.
+     */
+    private static boolean fireSwitch(Context c, String id) {
+        int code = 0;
+        for (Entry e : list(c)) {
+            if (!id.equals(e.id) && !id.equals(e.port)) continue;
+            if (e.kind == Icons.SRC_HDMI) {
+                int n = portNumber(e.label, e.port);
+                code = n >= 1 && n <= 3 ? n + 1 : n == 4 ? 10 : 0;
+            } else code = e.kind == Icons.SRC_AV ? 11 : e.kind == Icons.SRC_COMPONENT ? 12 : e.kind == Icons.SRC_VGA ? 13 : 0;
+            break;
+        }
+        if (code == 0) return false;
+        try {
+            return c.startService(new android.content.Intent()
+                    .setClassName("com.amazon.tv.inputpreference.service", "com.amazon.tv.inputpreference.service.KaminoInputSwitchService")
+                    .putExtra("inputType", code)) != null;
+        } catch (Throwable ignored) { return false; }
     }
 
     private static boolean start(Context c, android.content.Intent i) {
@@ -222,6 +270,10 @@ final class Inputs {
         if (l.contains("dvi")) return Icons.SRC_DVI;
         if (l.contains("scart")) return Icons.SRC_SCART;
         if (l.contains("atv") || l.contains("dtv") || l.contains("tuner") || l.contains("антенн") || l.contains("кабел") || l.contains("эфир")) return Icons.SRC_TUNER;
+        // ни тип, ни название не помогли (вход подключённого устройства назван, например, «PlayStation», а тип — OTHER):
+        // HDMI узнаётся по сведениям CEC или по идентификатору входа (…/HDMI400008), иначе он пропадал бы из списка
+        if (in.getId().toLowerCase(java.util.Locale.ROOT).contains("hdmi")) return Icons.SRC_HDMI;
+        try { if (android.media.tv.TvInputInfo.class.getMethod("getHdmiDeviceInfo").invoke(in) != null) return Icons.SRC_HDMI; } catch (Throwable ignored) {}
         return Icons.INPUT;
     }
 }

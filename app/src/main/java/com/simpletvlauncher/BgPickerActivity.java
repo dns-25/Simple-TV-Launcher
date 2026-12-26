@@ -1,7 +1,6 @@
 package com.simpletvlauncher;
 
 import android.Manifest;
-import android.app.Activity;
 import android.content.ContentUris;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -79,7 +78,13 @@ public class BgPickerActivity extends ScreenActivity {
         return ListCycle.key(col, e, false) || super.dispatchKeyEvent(e);
     }
 
-    private void start() { if (folders) loadFolders(); else load(); }
+    private void start() {
+        reload();
+        // только что скопированные файлы часть приставок не показывает до перезагрузки: просим систему перечитать память
+        MediaRescan.run(this, video, () -> runOnUiThread(() -> { if (!isDestroyed()) reload(); }));
+    }
+
+    private void reload() { if (folders) loadFolders(); else load(); }
 
     /** Папки внутренней памяти с изображениями и число картинок в каждой. */
     private void loadFolders() {
@@ -141,6 +146,7 @@ public class BgPickerActivity extends ScreenActivity {
             // тип фона выбирается раньше папки: у картинок и у видео записи о папке разные
             if (saver) prefs.setSaverType(type); else prefs.setBgMode(type);
             w.setWpFolder(f.id, f.name);
+            if (video) AerialCatalog.dropNext(this, saver);        // заготовленный ролик из прежней папки не нужен
             final boolean ok = Bg.wpNext(this, w);       // первые обои из папки ставятся сразу
             if (ok && !video && !saver) SoftVideo.forget(this);
             if (!ok) {

@@ -128,7 +128,7 @@ public final class Bg {
     private static boolean copyVideo(Context ctx, Uri uri, File dst) {
         try {
             Context c = ctx.getApplicationContext();
-            File tmp = new File(c.getFilesDir(), dst.getName().startsWith("sv") ? "sv.tmp" : "bg.tmp");
+            File tmp = new File(dst.getPath() + ".tmp");
             try (InputStream in = c.getContentResolver().openInputStream(uri);
                  FileOutputStream out = new FileOutputStream(tmp)) {
                 if (in == null) return false;
@@ -221,7 +221,10 @@ public final class Bg {
      * круг начинается заново (последняя картинка круга сразу не повторяется). Новые картинки в папке подхватываются сами.
      * Вызывать в фоне. true — обои сменились.
      */
-    public static synchronized boolean wpNext(Context ctx, Prefs pr) {
+    public static boolean wpNext(Context ctx, Prefs pr) { return wpNext(ctx, pr, null); }
+
+    /** То же, но видео из папки кладётся в dst (следующий ролик заранее), а не сразу в файл фона; null — в файл фона. */
+    static synchronized boolean wpNext(Context ctx, Prefs pr, File dst) {
         Context c = ctx.getApplicationContext();
         if (!pr.wpProvider().isEmpty()) return AerialCatalog.rotate(c, pr);       // видео из каталога Aerial
         if (pr.wpOnline() >= 0) return Wallhaven.rotate(c, pr);
@@ -249,7 +252,7 @@ public final class Bg {
             long id = cand.remove(rnd.nextInt(cand.size()));
             seen.add(id);
             Uri u = android.content.ContentUris.withAppendedId(video ? videosUri() : imagesUri(), id);
-            ok = video ? applyVideo(c, u, pr) : applyUri(c, u, pr);     // файл не читается — берём другой
+            ok = !video ? applyUri(c, u, pr) : dst != null ? copyVideo(c, u, dst) : applyVideo(c, u, pr);     // файл не читается — берём другой
             if (ok) pr.setWpCur(id);
         }
         pr.setWpSeen(joinIds(seen));

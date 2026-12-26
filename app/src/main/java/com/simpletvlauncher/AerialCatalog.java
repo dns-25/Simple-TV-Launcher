@@ -219,7 +219,8 @@ final class AerialCatalog {
         /** Через сколько менять ролик, не дожидаясь его конца, мкс; 0 — только по окончании. */
         long cutUs() {
             Prefs p = new Prefs(app);
-            return (saver ? p.forSaver() : p).videoCut() * 1000000L;
+            if (saver) p = p.forSaver();
+            return p.wpProvider().isEmpty() ? 0 : p.videoCut() * 1000000L;      // видео из папки меняется только по окончании
         }
 
         /** Следующее видео становится текущим. */
@@ -239,6 +240,7 @@ final class AerialCatalog {
                     Prefs p = new Prefs(app);
                     if (saver) p = p.forSaver();
                     if (is(p.wpProvider())) fetchInto(app, p, nextOf(cur()));
+                    else if (p.videoEnds()) Bg.wpNext(app, p, nextOf(cur()));       // следующее видео из папки копируется заранее
                 } catch (Throwable ignored) {
                 } finally {
                     busy.set(false);

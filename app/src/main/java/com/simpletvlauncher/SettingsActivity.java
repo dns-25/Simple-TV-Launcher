@@ -174,10 +174,11 @@ public class SettingsActivity extends ScreenActivity {
         tileRow = row(L.t("Размер плиток"), () -> L.t(Prefs.TILE_NAMES[prefs.tileSize()]), this::askTile);
         stripRow = row(L.t("Бесконечная лента (один ряд с прокруткой по горизонтали)"), () -> prefs.strip() ? L.t("Вкл") : L.t("Выкл"), () -> {
             prefs.setStrip(!prefs.strip());
-            build();            // в ленте число плиток в окне не настраивается: ползунка «Приложений в ряду» нет
+            build();            // у ленты число плиток в окне задаётся своей строкой (с вариантом «Авто»)
             stripRow.requestFocus();
         });
         if (!prefs.strip()) slider(L.t("Приложений в ряду"), 4, prefs.maxCols(), 1, prefs::cols, prefs::setCols, "");
+        else stripColsRow = row(L.t("Приложений в ряду"), () -> prefs.stripCols() == 0 ? L.t("Авто") : String.valueOf(prefs.stripCols()), this::askStripCols);
         row(L.t("Положение сетки приложений"), () -> L.t(Prefs.PIN_NAMES[prefs.gridPin()]), () -> askOpt(L.t("Положение сетки приложений"), Prefs.PIN_NAMES, prefs.gridPin(), prefs::setGridPin));
         row(L.t("Выравнивание плиток"), () -> L.t(Prefs.ALIGN_NAMES[prefs.gridAlign()]), () -> askOpt(L.t("Выравнивание плиток"), Prefs.ALIGN_NAMES, prefs.gridAlign(), prefs::setGridAlign));
         toggle(L.t("Скрыть подложку приложений"), prefs::noPanel, prefs::setNoPanel);
@@ -210,6 +211,7 @@ public class SettingsActivity extends ScreenActivity {
         toggle(L.t("Значок Bluetooth"), prefs::showBluetoothBtn, prefs::setShowBluetoothBtn);
         toggle(L.t("Значок сети"), prefs::showNetBtn, prefs::setShowNetBtn);
         toggle(L.t("Шестерня системных настроек"), prefs::showGearBtn, prefs::setShowGearBtn);
+        row(L.t("Своё приложение (кнопка со звёздочкой)"), this::starLabel, this::askStar);
         row(L.t("Восстановить порядок значков в капсуле"), () -> "", () -> {
             prefs.setButtonOrder(true, new ArrayList<>());
             toast(L.t("Готово"));
@@ -244,7 +246,7 @@ public class SettingsActivity extends ScreenActivity {
         toggle(L.t("Показывать версию приложения напротив названия (в контекстном меню)"), prefs::showAppVersion, prefs::setShowAppVersion);
     }
 
-    private GlassView tileRow, shapeRow, topRow, stripRow, menuTypeRow, namesRow;
+    private GlassView tileRow, shapeRow, topRow, stripRow, stripColsRow, menuTypeRow, namesRow, intervalRow;
 
     private void askShape() {
         GlassDialog.menu(this, L.t("Форма плиток"), Prefs.tr(Prefs.SHAPE_NAMES), prefs.tileShape(), i -> {
@@ -441,7 +443,8 @@ public class SettingsActivity extends ScreenActivity {
         if (cat) videoCutRow(w);
         if (!w.wpActive()) return;
         if (!cat)      // у онлайн-видео своя строка (videoCutRow)
-            row(L.t(video ? "Интервал смены видео" : "Интервал смены обоев"), () -> IntervalPicker.format(w.wpSec()), this::askWpInterval);
+            intervalRow = row(L.t(video ? "Интервал смены видео" : "Интервал смены обоев"), () -> w.videoEnds() ? L.t("По завершению видео") : IntervalPicker.format(w.wpSec()),
+                    video ? this::askVideoInterval : this::askWpInterval);
         final boolean desktop = page != P_SAVER;     // листать и откладывать картинки заставки незачем
         if (desktop) row(L.t(video ? "Следующее видео" : "Следующее изображение"), () -> "", this::nextWallpaper);
         if (w.wpOnline() >= 0) {
@@ -464,8 +467,10 @@ public class SettingsActivity extends ScreenActivity {
                 w.setVideoCut(CUT_SEC[i]);
                 refresh();
             });
-            d.setMenuMessage(L.t("Если видео закончится раньше выбранного интервала, оно всё равно сменится."), true);
+            d.setMenuMessage(L.t("Если видео закончится раньше выбранного интервала, оно всё равно сменится.") + "\n"
+                    + L.t("Если следующее видео не успеет загрузиться, текущее будет запущено заново."), true);
             d.tintMessage(0xFFFFD54F);
+            d.fitMessageLines();
             d.show();
         });
     }
@@ -838,6 +843,49 @@ public class SettingsActivity extends ScreenActivity {
     private int wpShown;
     private GlassView wpRow, videoRow;
 
+    private String starLabel() {
+        String p = prefs.starPkg();
+        if (p.isEmpty()) return L.t("не задано");
+        try { return AppRepo.name(this, p); }
+        catch (Throwable t) { return L.t("не установлено"); }
+    }
+
+    private void askStar() {
+        Weather.IO.execute(() -> {
+            final List<AppRepo.AppItem> all = AppRepo.loadAll(this);
+            runOnUiThread(() -> { if (!isFinishing()) starMenu(this, prefs, all, this::refresh).show(); });
+        });
+    }
+
+    /** Выбор приложения для кнопки со звёздочкой в капсуле; «Не задано» убирает кнопку. */
+    static GlassDialog starMenu(android.app.Activity a, Prefs prefs, List<AppRepo.AppItem> all, Runnable done) {
+        List<AppRepo.AppItem> apps = new ArrayList<>();
+        for (AppRepo.AppItem x : all) if (!x.isFolder()) apps.add(x);
+        String[] names = new String[apps.size() + 1];
+        names[0] = L.t("Не задано");
+        int cur = 0;
+        for (int i = 0; i < apps.size(); i++) {
+            names[i + 1] = apps.get(i).label;
+            if (apps.get(i).pkg.equals(prefs.starPkg())) cur = i + 1;
+        }
+        return GlassDialog.menu(a, L.t("Своё приложение"), names, cur, i -> {
+            prefs.setStarPkg(i == 0 ? "" : apps.get(i - 1).pkg);
+            done.run();
+        });
+    }
+
+    private void askStripCols() {
+        int max = prefs.maxCols();
+        String[] names = new String[max - 1];          // «Авто», 3…max
+        names[0] = L.t("Авто");
+        for (int n = 3; n <= max; n++) names[n - 2] = String.valueOf(n);
+        int cur = prefs.stripCols() == 0 ? 0 : prefs.stripCols() - 2;
+        GlassDialog.menu(this, L.t("Приложений в ряду"), names, cur, i -> {
+            prefs.setStripCols(i == 0 ? 0 : i + 2);
+            refresh();
+        }).show();
+    }
+
     private String vpnLabel() {
         String p = prefs.vpnPkg();
         if (p.isEmpty()) return L.t("не задано");
@@ -1128,6 +1176,17 @@ public class SettingsActivity extends ScreenActivity {
         });
     }
 
+    /** У видео из папки кроме интервала есть смена по окончании ролика. */
+    private void askVideoInterval() {
+        final Prefs w = wp();
+        GlassDialog.menu(this, L.t("Интервал смены видео"), new String[]{L.t("По завершению видео"), L.t("Задать интервал…")}, w.videoEnds() ? 0 : 1, i -> {
+            if (i == 1) { askWpInterval(); return; }
+            w.setVideoEnds();
+            AerialCatalog.dropNext(getApplicationContext(), page == P_SAVER);
+            refresh();
+        }).show();
+    }
+
     private void askWpInterval() {
         final Prefs w = wp();
         GlassDialog.interval(this, L.t(w.videoType() ? "Интервал смены видео" : "Интервал смены обоев"), w.wpSec(), w.videoType() ? Prefs.VIDEO_MIN_SEC : Prefs.WP_MIN_SEC, w.wpOnline() >= 0, 0, sec -> {
@@ -1136,6 +1195,7 @@ public class SettingsActivity extends ScreenActivity {
                 return;
             }
             w.setWpSec(sec);
+            if (w.videoType()) AerialCatalog.dropNext(getApplicationContext(), page == P_SAVER);
             w.setWpLast(System.currentTimeMillis());        // новый интервал отсчитывается с этого момента
             refresh();
         }).show();

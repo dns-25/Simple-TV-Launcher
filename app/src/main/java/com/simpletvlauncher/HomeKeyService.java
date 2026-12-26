@@ -192,6 +192,14 @@ public class HomeKeyService extends AccessibilityService {
             }
             return true;
         }
+        // «Все приложения» на пультах Xiaomi и др.: система шлёт этот запрос только штатному лаунчеру. Ради этой кнопки фильтр клавиш
+        // не включается — она ловится, лишь когда он уже включён для «Домой»
+        if (key == KeyEvent.KEYCODE_ALL_APPS && new Prefs(this).homeKey()) {
+            if (e.getAction() == KeyEvent.ACTION_UP && !MainActivity.kidLocked(new Prefs(this))) {
+                try { startActivity(new Intent(this, ManageActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)); } catch (Throwable ignored) {}
+            }
+            return true;
+        }
         if (key != KeyEvent.KEYCODE_HOME) { if (polling) setPolling(false); return false; }      // пользователь сам взялся за пульт — не мешаем
         if (!new Prefs(this).homeKey()) return false;         // перехват «Домой» выключен в настройках
         // рабочий стол уже на экране — выбор переносится сразу при нажатии, без запуска через систему (он запаздывает)

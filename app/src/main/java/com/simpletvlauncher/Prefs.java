@@ -101,6 +101,7 @@ public class Prefs {
         if (sp.contains("bg3")) return;
         boolean update = !sp.getAll().isEmpty();
         SharedPreferences.Editor e = sp.edit().putBoolean("bg3", true);
+        if (!update) e.putBoolean("hideCity", true);      // новая установка: город в виджете погоды скрыт; у прежних всё как было
         if (update) {
             // у прежних версий по умолчанию было «Сверху», а приложения из «Всех приложений» открывались через меню
             if (!sp.contains("gridPin")) e.putInt("gridPin", 0);
@@ -192,8 +193,14 @@ public class Prefs {
     public void setAutoBootDone(String v) { sp.edit().putString("autoBootDone", v).apply(); }
     public int cols() { return Math.max(4, Math.min(maxCols(), sp.getInt("cols", 7))); }
     /** Квадратные значки уже баннеров, поэтому их в ряду помещается больше. */
-    public int maxCols() { return tileShape() == 1 ? 15 : 12; }
+    public int maxCols() { return tileShape() != SHAPE_BANNER ? 15 : 12; }
     public void setCols(int v) { sp.edit().putInt("cols", v).apply(); }
+    /** Сколько плиток видно в окне «бесконечной ленты»; 0 — авто (по размеру плиток). Отдельно от сетки, чтобы у включивших ленту раньше ничего не поменялось. */
+    public int stripCols() { int v = sp.getInt("stripCols", 0); return v <= 0 ? 0 : Math.max(3, Math.min(maxCols(), v)); }
+    public void setStripCols(int v) { sp.edit().putInt("stripCols", v).apply(); }
+    /** Приложение, вынесенное отдельной кнопкой (звёздочкой) в верхнюю капсулу; пусто — кнопки нет. */
+    public String starPkg() { return sp.getString("starPkg", ""); }
+    public void setStarPkg(String pkg) { sp.edit().putString("starPkg", pkg).apply(); }
 
     // ---- сетка приложений ----
     /** Размер плиток: 0 авто (по числу в ряду), 1…6 — очень маленькие, маленькие, небольшие, средние, крупные, огромные. */
@@ -315,10 +322,11 @@ public class Prefs {
     public void setTitleSize(int v) { sp.edit().putInt("titleSz", v).apply(); }
     public float titleK() { return TITLE_K[titleSize()]; }
 
-    /** Форма плиток на главном экране: 0 баннеры 16:9, 1 квадратные значки со скруглёнными углами. */
-    public static final String[] SHAPE_NAMES = {"Баннеры", "Квадратные значки"};
+    /** Форма плиток на главном экране: баннеры 16:9, квадратные значки со скруглёнными углами или круглые (те же значки, обрезанные по кругу). */
+    public static final int SHAPE_BANNER = 0, SHAPE_SQUARE = 1, SHAPE_ROUND = 2;
+    public static final String[] SHAPE_NAMES = {"Баннеры", "Квадратные", "Круглые"};
     public static final float[] SQUARE_W = {0, 96, 120, 145, 175, 215};      // сторона квадратной плитки для размеров из TILE_NAMES, в условных пикселях
-    public int tileShape() { return sp.getInt("tileShape", 0) == 1 ? 1 : 0; }
+    public int tileShape() { int v = sp.getInt("tileShape", 0); return v == SHAPE_SQUARE || v == SHAPE_ROUND ? v : SHAPE_BANNER; }
     public void setTileShape(int v) { sp.edit().putInt("tileShape", v).apply(); }
 
     // ---- готовые макеты главного экрана ----
@@ -473,7 +481,11 @@ public class Prefs {
     public static final long WP_MIN_SEC = 5;
     /** Интервал смены обоев, секунды; по умолчанию сутки. */
     public long wpSec() { return Math.max(videoType() ? VIDEO_MIN_SEC : WP_MIN_SEC, saverScope() ? sp.getLong(wp + "wpSec", 300) : sp.contains("wpSec") ? sp.getLong("wpSec", 86400) : WP_SEC[wpPreset()]); }
-    public void setWpSec(long v) { sp.edit().putLong(wp + "wpSec", Math.max(videoType() ? VIDEO_MIN_SEC : WP_MIN_SEC, v)).apply(); }
+    public void setWpSec(long v) {
+        SharedPreferences.Editor e = sp.edit().putLong(wp + "wpSec", Math.max(videoType() ? VIDEO_MIN_SEC : WP_MIN_SEC, v));
+        if (videoType()) e.remove(wp + "wpVEnd");       // задан интервал — «по завершению видео» выключается
+        e.apply();
+    }
     /** Видео перед сменой копируется целиком и плавно проявляется, поэтому чаще раза в 10 секунд оно не меняется. */
     public static final long VIDEO_MIN_SEC = 10;
     public long wpIntervalMs() { return wpSec() * 1000L; }
@@ -529,7 +541,12 @@ public class Prefs {
     public long wpLast() { return sp.getLong(wp + "wpLast", 0); }
     public void setWpLast(long v) { sp.edit().putLong(wp + "wpLast", v).apply(); }
     /** Автосмена идёт по таймеру: онлайн-видеофон не в счёт, его ролики сменяют друг друга по окончании файла. */
-    public boolean wpTimed() { return wpActive() && wpProvider().isEmpty(); }
+    public boolean wpTimed() { return wpActive() && wpProvider().isEmpty() && !videoEnds(); }
+    /** Видео из папки меняется по окончании ролика, а не по интервалу. */
+    public boolean videoEnds() { return videoType() && wpProvider().isEmpty() && !wpBucket().isEmpty() && sp.getBoolean(wp + "wpVEnd", false); }
+    public void setVideoEnds() { sp.edit().putBoolean(wp + "wpVEnd", true).apply(); }
+    /** Ролики идут один за другим (онлайн-каталог или папка с переходом по окончании): VideoBg в конце файла берёт следующий. */
+    public boolean videoQueue() { return !wpProvider().isEmpty() || videoEnds(); }
     /** Автосмена работает: выбрана папка (для картинки ещё и онлайн-тема), и тип фона — изображение или видео. */
     public boolean wpActive() {
         int type = saverScope() ? saverType() : bgMode();

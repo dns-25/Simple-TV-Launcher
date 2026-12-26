@@ -141,7 +141,7 @@ final class Saver {
         } else if (isVideo) {
             host.hold();
             video = new VideoBg(a);
-            video.setPlaylist(wp.wpProvider().isEmpty() ? null : new AerialCatalog.Playlist(a, true));
+            video.setPlaylist(wp.videoQueue() ? new AerialCatalog.Playlist(a, true) : null);
             video.firstFrame = () -> h.post(appear);
             view.addView(video);
             video.setSource(f);
@@ -178,7 +178,7 @@ final class Saver {
         covering = view;
         host.covered();             // сначала освобождаются поверхность и декодер фона
         video = new VideoBg(a);
-        video.setPlaylist(wp.wpProvider().isEmpty() ? null : new AerialCatalog.Playlist(a, true));
+        video.setPlaylist(wp.videoQueue() ? new AerialCatalog.Playlist(a, true) : null);
         video.firstFrame = () -> h.post(appear);
         view.addView(video, 0);
         video.setSource(f);

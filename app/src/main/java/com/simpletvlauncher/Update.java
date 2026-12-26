@@ -24,7 +24,8 @@ import java.net.URL;
 /**
  * Обновление с GitHub: всегда берётся последний выпуск (Latest). Подпись при установке поверх проверяет сам Android.
  * Сеть спрашивается по нажатию «Проверить наличие обновлений», а при включённой настройке «Проверять обновления автоматически»
- * (по умолчанию выключена) ещё и сама, не чаще раза в 6 часов, пока рабочий стол на экране: служб и будильников нет.
+ * (по умолчанию выключена) ещё и сама: при запуске лаунчера, после перезагрузки и выхода из сна, а дальше раз в 6 часов,
+ * что бы ни было на экране. Службы нет: срок держит будильник без пробуждения ({@link UpdateReceiver}), спящую приставку он не будит.
  * Найденный выпуск (номера, ссылка, описание; не сам APK) лежит в отдельном файле настроек «update», в резервную копию он не входит.
  * Из описания выпуска показывается один раздел на языке интерфейса: «What's New», «Что нового» или «Що нового».
  */
@@ -125,7 +126,51 @@ final class Update {
 
     // ---- автоматическая проверка ----
     private static final long EVERY = 6 * 60 * 60 * 1000L, RETRY = 15 * 60 * 1000L;
-    private static long failedAt, checkedAt;     // только в памяти: после перезапуска лаунчера проверка идёт сразу
+    private static long failedAt, checkedAt;     // только в памяти (часы с загрузки, вместе со сном): после перезапуска лаунчера проверка идёт сразу
+    static final String ALARM = "com.simpletvlauncher.UPDATE_ALARM";
+    private static final java.util.List<Runnable> waiting = new java.util.ArrayList<>();       // кто ждёт конца сетевой проверки (только главный поток)
+    private static Runnable retry;
+
+    /** Следующая проверка через delay. Будильник без пробуждения: во сне он не срабатывает, а дожидается, пока устройство проснётся само. */
+    private static void schedule(Context c, long delay) {
+        try {
+            android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            PendingIntent pi = PendingIntent.getBroadcast(c, 1, new Intent(c, UpdateReceiver.class).setAction(ALARM),
+                    PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+            // окно в 10 минут: без него система вправе отложить будильник на 6 часов ещё на 4,5
+            am.setWindow(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + delay, 10 * 60 * 1000L, pi);
+        } catch (Throwable ignored) {}      // прошивка не даёт поставить будильник: проверка останется при запуске и на рабочем столе
+    }
+
+    /**
+     * Проверка по событию (запуск, перезагрузка, выход из сна) или по будильнику: при выключенной настройке ничего не делает.
+     * Сразу после сна и загрузки сети часто ещё нет — тогда до двух минут ждём её.
+     */
+    static void soon(Context c, boolean event) {
+        final Context app = c.getApplicationContext();
+        if (!new Prefs(app).autoUpdate()) return;
+        if (event) checkedAt = failedAt = 0;
+        if (retry != null) MAIN.removeCallbacks(retry);
+        attempt(app, 8);
+    }
+
+    private static void attempt(Context app, int left) {
+        retry = null;
+        if (online(app)) auto(app, () -> {});
+        else if (left > 0) MAIN.postDelayed(retry = () -> attempt(app, left - 1), 15000);
+        else schedule(app, RETRY);
+    }
+
+    /** Выполнить r, когда текущая проверка закончится (или сразу, если она не идёт). */
+    static void whenIdle(Runnable r) {
+        if (busy) waiting.add(r); else r.run();
+    }
+
+    private static boolean online(Context c) {
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        android.net.NetworkInfo net = cm == null ? null : cm.getActiveNetworkInfo();
+        return net != null && net.isConnected();
+    }
 
     private static android.content.SharedPreferences store(Context c) { return c.getSharedPreferences("update", Context.MODE_PRIVATE); }
 
@@ -173,22 +218,26 @@ final class Update {
 
     /** Тихая проверка по расписанию: без тостов и окон, found вызывается, когда ответ получен. Вызывается только при включённой настройке. */
     static void auto(Context c, Runnable found) {
-        long now = System.currentTimeMillis();
-        if (busy || (now >= checkedAt && now - checkedAt < EVERY) || (now >= failedAt && now - failedAt < RETRY)) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (busy || (checkedAt > 0 && now - checkedAt < EVERY) || (failedAt > 0 && now - failedAt < RETRY)) return;
         // сразу после включения приставки сети часто ещё нет: это не неудачная попытка, спросим на следующей минуте
-        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
-        android.net.NetworkInfo net = cm == null ? null : cm.getActiveNetworkInfo();
-        if (net == null || !net.isConnected()) return;
+        if (!online(c)) return;
         busy = true;
         final Context app = c.getApplicationContext();
         new Thread(() -> {
             final Release r = fetch();
             MAIN.post(() -> {
                 busy = false;
-                if (r == null) { failedAt = System.currentTimeMillis(); return; }
-                checkedAt = System.currentTimeMillis();
-                store(app, r);
-                found.run();
+                if (r == null) failedAt = android.os.SystemClock.elapsedRealtime();
+                else {
+                    checkedAt = android.os.SystemClock.elapsedRealtime();
+                    failedAt = 0;
+                    store(app, r);
+                    found.run();
+                }
+                schedule(app, r == null ? RETRY : EVERY);
+                for (Runnable w : waiting) w.run();
+                waiting.clear();
             });
         }).start();
     }

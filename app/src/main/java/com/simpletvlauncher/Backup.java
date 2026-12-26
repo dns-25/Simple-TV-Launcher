@@ -168,7 +168,8 @@ public final class Backup {
             boolean showTitle = !root.has("showTitle") || root.getJSONObject("showTitle").optBoolean("v", true);
             int font = Math.max(0, Math.min(2, intOf(root, "font", 1)));
             java.util.Locale lc = L.locale();
-            String shape = L.t(intOf(root, "tileShape", 0) == 1 ? "Квадрат" : "Баннер").toLowerCase(lc);
+            int form = intOf(root, "tileShape", 0);
+            String shape = L.t(form == 2 ? "Круг" : form == 1 ? "Квадрат" : "Баннер").toLowerCase(lc);
             it.grid = L.t("Сетка: ") + cols + L.t(" в ряду") + " \u00b7 " + L.t("плитки: ") + shape + " \u00b7 " + L.t("размер: ") + L.t(Prefs.TILE_NAMES[tile]).toLowerCase(lc) + " \u00b7 " + L.t("названия: ") + L.t(showTitle ? "вкл" : "выкл");
             it.pos = L.t("Положение: ") + L.t(Prefs.PIN_NAMES[pin]).toLowerCase(lc) + " \u00b7 " + L.t("центровка: ") + L.t(Prefs.ALIGN_NAMES[al]).toLowerCase(lc);
             it.look = L.t("Анимации: ") + anim + " \u00b7 " + L.t("шрифт: ") + L.t(Prefs.FONT_NAMES[font]).toLowerCase(lc)
@@ -318,7 +319,7 @@ public final class Backup {
      */
     static void factoryReset(Context c) {
         // «srcInit» и «bg3»: без этих пометок пустые настройки сочлись бы переходом со старой версии
-        new Prefs(c).raw().edit().clear().putBoolean("srcInit", true).putBoolean("bg3", true).commit();
+        new Prefs(c).raw().edit().clear().putBoolean("srcInit", true).putBoolean("bg3", true).putBoolean("hideCity", true).commit();      // как на новой установке
         for (String n : new String[]{"bg.jpg", "bg.jpg.tmp", "bg.jpg.new", "bg.mp4", "bg.mp4.new", "bg.tmp", "bgv.png", "bgvd.png", "sv.jpg", "sv.mp4"})
             new File(c.getFilesDir(), n).delete();
         for (File f : AppIcons.all(c)) f.delete();

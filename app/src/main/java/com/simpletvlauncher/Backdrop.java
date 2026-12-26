@@ -93,7 +93,15 @@ final class Backdrop {
             try { d.draw(c); } finally { capturing = false; }
             int lv = Math.min(3, GlassDialog.layersUnder(a) + (a instanceof FolderActivity ? 1 : 0));
             layer = lv;
-            Bitmap s = smooth(blur(b, 2 + 2 * lv), 300), hd = smooth(blur(b, 4 + 3 * lv), 300);     // сквозь стекло угадываются плитки, но без резких краёв
+            // сквозь стекло угадываются плитки, но без резких краёв. Два размытия считаются разом на двух ядрах:
+            // пока главный поток занят, кадры видеофона не выводятся
+            final int strongR = 4 + 3 * lv;
+            final Bitmap[] strong = new Bitmap[1];
+            Thread other = new Thread(() -> { try { strong[0] = smooth(blur(b, strongR), 300); } catch (Throwable ignored) {} });
+            other.start();
+            Bitmap s = smooth(blur(b, 2 + 2 * lv), 300);
+            other.join();
+            Bitmap hd = strong[0] != null ? strong[0] : s;
             if (bg != null && bg.stillReady()) {        // цвет самого фона (кадр видео / картинка / сплошной цвет) поверх снимка
                 int ta = 135;
                 tint(s, stillSoft, CROP_L, CROP_W, ta);

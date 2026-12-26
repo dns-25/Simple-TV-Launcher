@@ -69,6 +69,7 @@ public class GlassView extends View {
         setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View v, Outline o) {
                 o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+                if (plain) o.setAlpha(0f);      // значок капсулы поднимается над белым кругом по Z (liftPill) и не должен давать тень
             }
         });
         setClipToOutline(true);

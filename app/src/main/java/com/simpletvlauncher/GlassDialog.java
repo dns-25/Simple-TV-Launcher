@@ -220,6 +220,29 @@ public class GlassDialog extends Dialog {
     /** Цвет сервисного текста (после setMenuMessage). */
     void tintMessage(int color) { if (menuMessage != null) menuMessage.setTextColor(color); }
 
+    /** Каждая фраза сноски — в одну строку: шрифт всей сноски подбирается так, чтобы самая длинная встала от края до края кнопок (на любом языке). */
+    void fitMessageLines() {
+        final TextView t = menuMessage;
+        if (t == null) return;
+        final float k = UI.scale(getContext());
+        int edge = 0;                                   // своих полей не нужно: у блока окна они уже есть
+        t.setPadding(edge, t.getPaddingTop(), edge, t.getPaddingBottom());
+        t.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                int room = t.getWidth() - t.getPaddingLeft() - t.getPaddingRight();
+                if (room <= 0) return true;
+                t.getViewTreeObserver().removeOnPreDrawListener(this);
+                float widest = 0;
+                for (String line : t.getText().toString().split("\n")) widest = Math.max(widest, t.getPaint().measureText(line));
+                if (widest <= 0) return true;
+                float size = Math.min(t.getTextSize() * room * 0.99f / widest, 27 * k * 1.2f);      // коротким строкам — не крупнее пунктов списка
+                if (Math.abs(size - t.getTextSize()) < 0.5f) return true;
+                t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
+                return false;       // кадр с прежним размером не показываем
+            }
+        });
+    }
+
     /** Сервисный текст над списком или под ним: без рамки, нажатий и фокуса пульта. */
     void setMenuMessage(String text, boolean below) {
         if (menuMessage == null) {

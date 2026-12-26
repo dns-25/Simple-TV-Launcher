@@ -12,7 +12,7 @@ public final class Icons {
             SRC_HDMI = 20, SRC_DP = 21, SRC_AV = 22, SRC_SVIDEO = 23, SRC_COMPONENT = 24,
             SRC_VGA = 25, SRC_DVI = 26, SRC_SCART = 27, SRC_TUNER = 28, EYE = 31, BLUETOOTH = 32, BLUETOOTH_CONNECTED = 33,
             BT_HEADPHONES = 34, BT_SPEAKER = 35, BT_GAMEPAD = 36, BT_REMOTE = 37,
-            BT_KEYBOARD = 38, BT_MOUSE = 39;
+            BT_KEYBOARD = 38, BT_MOUSE = 39, STAR = 40;
 
     private Icons() {}
 
@@ -436,6 +436,30 @@ public final class Icons {
             case SRC_VGA: case SRC_DVI: case SRC_SCART: case SRC_TUNER:
                 source(c, type, cx, cy, r, p);
                 break;
+            case STAR: {
+                // звезда со скруглёнными лучами (кнопка своего приложения); координаты из рисунка 512×512, центр 256
+                float k = r * 1.7f / 500f;
+                c.save();
+                c.translate(cx - 256 * k, cy - 260 * k);      // центр тяжести звезды ниже середины рисунка — чуть поднята
+                c.scale(k, k);
+                PATH.reset();
+                PATH.moveTo(238, 33);
+                PATH.cubicTo(245, 15, 267, 15, 274, 33);
+                PATH.lineTo(334, 153); PATH.quadTo(339, 163, 351, 165);
+                PATH.lineTo(486, 185); PATH.cubicTo(505, 188, 511, 205, 498, 219);
+                PATH.lineTo(400, 314); PATH.quadTo(390, 323, 393, 336);
+                PATH.lineTo(416, 470); PATH.cubicTo(419, 489, 404, 499, 388, 491);
+                PATH.lineTo(268, 427); PATH.quadTo(256, 421, 244, 427);
+                PATH.lineTo(124, 491); PATH.cubicTo(108, 499, 93, 489, 96, 470);
+                PATH.lineTo(119, 336); PATH.quadTo(122, 323, 112, 314);
+                PATH.lineTo(14, 219); PATH.cubicTo(1, 205, 7, 188, 26, 185);
+                PATH.lineTo(161, 165); PATH.quadTo(173, 163, 178, 153);
+                PATH.close();
+                p.setStyle(Paint.Style.FILL);
+                c.drawPath(PATH, p);
+                c.restore();
+                break;
+            }
             case SEARCH: {
                 // лупа: кольцо и ручка под 45°
                 p.setStyle(Paint.Style.STROKE);

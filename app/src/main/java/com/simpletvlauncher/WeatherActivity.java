@@ -1,6 +1,5 @@
 package com.simpletvlauncher;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Paint;
