@@ -417,12 +417,35 @@ public class BgView extends View {
     /** Картинка на весь холст с обрезкой по центру. */
     private void cover(Canvas c, Bitmap b, int w, int h) { cover(c, b, w, h, 255); }
 
-    private void cover(Canvas c, Bitmap b, int w, int h, int alpha) {
+    private void cover(Canvas c, Bitmap b, int w, int h, int alpha) { cover(c, b, w, h, alpha, satFilter()); }
+
+    private android.graphics.ColorFilter dimmed;
+    private int dimmedKey = -1;
+
+    /** Насыщенность и ровное затемнение одним фильтром: то же, что чёрный слой с прозрачностью dimAlpha поверх картинки. */
+    private android.graphics.ColorFilter dimmedFilter() {
+        int da = dimAlpha(), s = sat();
+        if (da <= 0) return satFilter();
+        int key = da << 8 | s;
+        if (key != dimmedKey) {
+            android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
+            if (s < 100) cm.setSaturation(s / 100f);
+            float k = 1f - da / 255f;
+            android.graphics.ColorMatrix darker = new android.graphics.ColorMatrix();
+            darker.setScale(k, k, k, 1f);
+            cm.postConcat(darker);
+            dimmed = new android.graphics.ColorMatrixColorFilter(cm);
+            dimmedKey = key;
+        }
+        return dimmed;
+    }
+
+    private void cover(Canvas c, Bitmap b, int w, int h, int alpha, android.graphics.ColorFilter look) {
         float sc = Math.max(w / (float) b.getWidth(), h / (float) b.getHeight());
         m.setScale(sc, sc);
         m.postTranslate((w - b.getWidth() * sc) / 2f, (h - b.getHeight() * sc) / 2f);
         p.setAlpha(alpha);
-        p.setColorFilter(satFilter());
+        p.setColorFilter(look);
         c.drawBitmap(b, m, p);
         p.setColorFilter(null);
     }
@@ -438,15 +461,19 @@ public class BgView extends View {
             return;
         }
         if (image()) {
-            c.drawColor(0xFF07050B);
+            // непрозрачная картинка закрывает весь экран: заливка под ней — лишний проход по всем точкам на каждом кадре
+            if (backdrop == null || backdrop.hasAlpha() || prevBackdrop != null && fade < 1f && prevBackdrop.hasAlpha()) c.drawColor(0xFF07050B);
             if (backdrop != null) {
+                // ровное затемнение без виньетки накладывается прямо при выводе картинки, а не вторым слоем поверх
+                boolean plainDim = prefs.vignette(false) <= 0;
+                android.graphics.ColorFilter look = plainDim ? dimmedFilter() : satFilter();
                 if (prevBackdrop != null && fade < 1f) {        // смена картинки: прежняя остаётся снизу, новая проявляется сверху
-                    cover(c, prevBackdrop, w, h);
-                    cover(c, backdrop, w, h, Math.round(255 * fade));
+                    cover(c, prevBackdrop, w, h, 255, look);
+                    cover(c, backdrop, w, h, Math.round(255 * fade), look);
                 } else {
-                    cover(c, backdrop, w, h);
+                    cover(c, backdrop, w, h, 255, look);
                 }
-                drawDim(c, w, h);       // затемнение и виньетку задаёт пользователь
+                if (!plainDim) drawDim(c, w, h);       // затемнение и виньетку задаёт пользователь
             }
             return;
         }

@@ -205,6 +205,7 @@ public class SettingsActivity extends ScreenActivity {
         if (!prefs.panelTop()) toggle(L.t("Отображать подписи категорий"), prefs::showHdrs, prefs::setShowHdrs);      // с кнопками в капсуле категория одна, подписи скрыты сами
         row(L.t("Положение названия и подписей"), () -> L.t(Prefs.LABEL_NAMES[prefs.labelPos()]), () -> askOpt(L.t("Положение названия и подписей"), Prefs.LABEL_NAMES, prefs.labelPos(), prefs::setLabelPos));
         divider();
+        row(L.t("Размер верхних кнопок и виджета погоды"), () -> L.t(Prefs.TOP_NAMES[prefs.topSize()]), () -> askOpt(L.t("Размер верхних кнопок и виджета погоды"), Prefs.TOP_NAMES, prefs.topSize(), prefs::setTopSize));
         toggle(L.t("Кнопка поиска"), prefs::showSearchBtn, prefs::setShowSearchBtn);
         toggle(L.t("Кнопка выбора источника сигнала"), prefs::showSourceBtn, prefs::setShowSourceBtn);
         toggle(L.t("Значок VPN"), prefs::showVpnBtn, prefs::setShowVpnBtn);
@@ -212,6 +213,10 @@ public class SettingsActivity extends ScreenActivity {
         toggle(L.t("Значок сети"), prefs::showNetBtn, prefs::setShowNetBtn);
         toggle(L.t("Шестерня системных настроек"), prefs::showGearBtn, prefs::setShowGearBtn);
         row(L.t("Своё приложение (кнопка со звёздочкой)"), this::starLabel, this::askStar);
+        row(L.t("Значок очистки ОЗУ (ракета)"), () -> L.t(prefs.showRamBtn() ? "Вкл" : "Выкл"), () -> {
+            prefs.setShowRamBtn(!prefs.showRamBtn());
+            if (prefs.showRamBtn() && prefs.ramPkg().isEmpty()) askRam();      // сразу предлагаем, чем чистить
+        });
         row(L.t("Восстановить порядок значков в капсуле"), () -> "", () -> {
             prefs.setButtonOrder(true, new ArrayList<>());
             toast(L.t("Готово"));
@@ -230,6 +235,7 @@ public class SettingsActivity extends ScreenActivity {
     private void buildApps() {
         row(L.t("Клиент для VPN"), () -> vpnLabel(), this::askVpn);
         row(L.t("Приложение для поиска"), () -> searchLabel(), this::askSearch);
+        row(L.t("Провайдер очистки ОЗУ"), this::ramLabel, this::askRam);
         divider();
         menuTypeRow = row(L.t("Тип отображения меню «Все приложения»"), () -> L.t(prefs.menuGrid() ? "Сетка" : "Список"), () ->
                 GlassDialog.menu(this, L.t("Тип отображения меню «Все приложения»"), Prefs.tr(new String[]{"Список", "Сетка"}), prefs.menuGrid() ? 1 : 0, v -> {
@@ -870,6 +876,44 @@ public class SettingsActivity extends ScreenActivity {
         }
         return GlassDialog.menu(a, L.t("Своё приложение"), names, cur, i -> {
             prefs.setStarPkg(i == 0 ? "" : apps.get(i - 1).pkg);
+            done.run();
+        });
+    }
+
+    private String ramLabel() {
+        String p = prefs.ramPkg();
+        if (p.isEmpty()) return L.t("не задано");
+        try { return AppRepo.name(this, p); }
+        catch (Throwable t) { return L.t("не установлено"); }
+    }
+
+    private void askRam() {
+        Weather.IO.execute(() -> {
+            final List<AppRepo.AppItem> all = AppRepo.loadAll(this);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                GlassDialog d = ramMenu(this, prefs, all, this::refresh);
+                if (d != null) d.show();
+            });
+        });
+    }
+
+    /** Только приложения для очистки ОЗУ (см. RamApps); «Не задано» убирает кнопку. Если выбирать не из чего — подсказка вместо окна. */
+    static GlassDialog ramMenu(android.app.Activity a, Prefs prefs, List<AppRepo.AppItem> all, Runnable done) {
+        List<AppRepo.AppItem> apps = RamApps.providers(a, all);
+        if (apps.isEmpty() && prefs.ramPkg().isEmpty()) {
+            android.widget.Toast.makeText(a, L.t("Приложения для очистки ОЗУ не найдены — установите приложение"), android.widget.Toast.LENGTH_LONG).show();
+            return null;
+        }
+        String[] names = new String[apps.size() + 1];
+        names[0] = L.t("Не задано");
+        int cur = 0;
+        for (int i = 0; i < apps.size(); i++) {
+            names[i + 1] = apps.get(i).label;
+            if (apps.get(i).pkg.equals(prefs.ramPkg())) cur = i + 1;
+        }
+        return GlassDialog.menu(a, L.t("Провайдер очистки ОЗУ"), names, cur, i -> {
+            prefs.setRamPkg(i == 0 ? "" : apps.get(i - 1).pkg);
             done.run();
         });
     }

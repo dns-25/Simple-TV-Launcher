@@ -202,6 +202,16 @@ public class Prefs {
     public String starPkg() { return sp.getString("starPkg", ""); }
     public void setStarPkg(String pkg) { sp.edit().putString("starPkg", pkg).apply(); }
 
+    /** Приложение очистки ОЗУ для кнопки с ракетой; пусто — кнопки нет. */
+    public String ramPkg() { return sp.getString("ramPkg", ""); }
+    public void setRamPkg(String pkg) {
+        boolean show = pkg.isEmpty() ? showRamBtn() : true;      // выбрали приложение — ракета нужна; «Не задано» переключатель не меняет
+        sp.edit().putString("ramPkg", pkg).putBoolean("showRam", show).apply();
+    }
+    /** Ракета в капсуле; по умолчанию скрыта (у тех, кто уже выбрал приложение, остаётся). */
+    public boolean showRamBtn() { return sp.getBoolean("showRam", !ramPkg().isEmpty()); }
+    public void setShowRamBtn(boolean v) { sp.edit().putBoolean("showRam", v).apply(); }
+
     // ---- сетка приложений ----
     /** Размер плиток: 0 авто (по числу в ряду), 1…6 — очень маленькие, маленькие, небольшие, средние, крупные, огромные. */
     public static final String[] TILE_NAMES = {"Авто", "Очень маленькие", "Маленькие", "Небольшие", "Обычные", "Крупные"};
@@ -314,6 +324,12 @@ public class Prefs {
     }
     public void setClockSize(int v) { sp.edit().putInt("clockSize3", v).apply(); }
     public float clockK() { return CLOCK_K[clockSize()]; }
+
+    /** Размер виджета погоды и капсулы с кнопками на главном экране. */
+    public static final String[] TOP_NAMES = {"Обычный", "Крупный"};
+    public int topSize() { return Math.max(0, Math.min(1, sp.getInt("topSize", 0))); }
+    public void setTopSize(int v) { sp.edit().putInt("topSize", v).apply(); }
+    public float topK() { return topSize() == 1 ? 1.18f : 1f; }
 
     /** Размер названия приложения на главном экране: от «очень мелкого» (0) до «очень крупного» (4). Складывается с общим размером шрифта (умножается на него). */
     public static final String[] TITLE_NAMES = {"Очень мелкий", "Меньше", "Обычный", "Крупнее", "Очень крупный"};

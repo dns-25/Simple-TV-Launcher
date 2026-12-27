@@ -562,6 +562,7 @@ public class ManageActivity extends ScreenActivity {
         Cell(AppRepo.AppItem a) {
             super(ManageActivity.this, a, prefs.tileColor());
             square = true;
+            round = prefs.tileShape() == Prefs.SHAPE_ROUND;     // круглые значки на главном экране — круглые и в сетке
             plain = true;           // ни подложки, ни рамки: всё рисуется ниже
             floating = true;
             focusScale = 1.08f;
@@ -569,7 +570,7 @@ public class ManageActivity extends ScreenActivity {
         @Override protected void drawContent(android.graphics.Canvas c) {
             int w = getWidth(), h = getHeight();
             float m = w * 0.07f, k = (w - 2 * m) / w;
-            float side = w - 2 * m, r = side * 0.085f, rad = side * 0.21f;
+            float side = w - 2 * m, r = side * 0.085f, rad = side * (round ? 0.5f : 0.21f);
             rr.set(m, m, w - m, h - m);
             clip.rewind();
             clip.addRoundRect(rr, rad, rad, android.graphics.Path.Direction.CW);
@@ -699,7 +700,7 @@ public class ManageActivity extends ScreenActivity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setClipChildren(false);
         final Cell r = new Cell(a);
-        r.radius = cw * 0.2f;
+        r.radius = cw * (prefs.tileShape() == Prefs.SHAPE_ROUND ? 0.5f : 0.2f);
         r.setTag(a.pkg);
         r.eye = prefs.hidden().contains(a.pkg) ? 2 : 1;
         r.lock = prefs.isLocked(a.pkg);

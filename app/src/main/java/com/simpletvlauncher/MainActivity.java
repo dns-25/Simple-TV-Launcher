@@ -77,12 +77,13 @@ public class MainActivity extends Activity {
     private LiquidGlass liquid;                 // стекло анимаций tvOS
     private boolean liquidOn;
     private HighlightView[] hls() { return new HighlightView[]{hlTop, hlGrid, hlTopR, hlGridR}; }
-    private GlassView weatherPill, capsule, btnVpn, btnNet, btnGear, btnSource, btnSearch, btnApps, btnLauncher, btnBluetooth, btnStar;
+    private GlassView weatherPill, capsule, btnVpn, btnNet, btnGear, btnSource, btnSearch, btnApps, btnLauncher, btnBluetooth, btnStar, btnRam;
     private BluetoothStatus bluetooth;
     private int langV;                  // версия языка, с которой построен экран
     private float fsBuilt;              // размер шрифта, с которым построен экран
     private float tkBuilt;              // размер названия приложения, с которым построен экран
     private int shapeBuilt;       // форма плиток, с которой построен экран
+    private float topK = 1f;            // размер верхних кнопок и виджета погоды, с которым построен экран
     private long lastHome = -10000, earlyHome = -10000;
     private static MainActivity onScreen;     // рабочий стол, который сейчас на экране (между onResume и onPause)
     private static MainActivity self;         // рабочий стол, пока он существует (в том числе под открытой папкой)
@@ -417,6 +418,7 @@ public class MainActivity extends Activity {
         tkBuilt = prefs.titleK();
         shapeBuilt = prefs.tileShape();
         ck = prefs.clockK();
+        topK = prefs.topK();
         Icons.init(this);
         android.util.DisplayMetrics m = getResources().getDisplayMetrics();
         W = m.widthPixels;
@@ -689,9 +691,10 @@ public class MainActivity extends Activity {
         super.onResume();
         Wake.cancelRepeat();     // вернулись в лаунчер: повторное переключение на вход уже не нужно
         L.init(this);
-        if (L.version != langV || screenChanged() || fsBuilt != UI.fs || tkBuilt != prefs.titleK() || shapeBuilt != prefs.tileShape() || ck != prefs.clockK()) { recreate(); return; }      // сменили язык, размер шрифта, форму плиток или разрешение — экран строится заново
+        if (L.version != langV || screenChanged() || fsBuilt != UI.fs || tkBuilt != prefs.titleK() || shapeBuilt != prefs.tileShape() || ck != prefs.clockK() || topK != prefs.topK()) { recreate(); return; }      // сменили язык, размер шрифта, форму плиток или разрешение — экран строится заново
         resumed = true;
         resumeAt = android.os.SystemClock.uptimeMillis();
+        wakeArrows();
         if (wpPending) {            // новая картинка ждала, пока была открыта папка или другое окно: показываем через секунду, плавно
             bg.holdImage = true;
             h.removeCallbacks(wpShow);
@@ -957,6 +960,8 @@ public class MainActivity extends Activity {
             tw = (availW - (cols - 1) * gap) / cols;
             // интервал не меньше 12 % ширины плитки: увеличенная выбранная плитка не налезает на соседние
             if (cols > 1 && gap < 0.12f * tw) { tw = availW / (cols + 0.12f * (cols - 1)); gap = 0.12f * tw; }
+            float largest = (sq ? Prefs.SQUARE_W : Prefs.TILE_W)[Prefs.TILE_NAMES.length - 1] * s;
+            if (tw > largest) tw = largest;      // «авто» не крупнее размера «Крупные»: огромные плитки убраны, да и двигаются они тяжелее
             th = tw * ratio;
             // два ряда вместе с нижней частью обязаны помещаться без прокрутки на любом экране: при нехватке высоты плитки уменьшаются,
             // а свободная ширина уходит в интервал между ними
@@ -1002,7 +1007,7 @@ public class MainActivity extends Activity {
     private static final float BOTTOM_PAD = 46f;     // отступ под «Настройками» — такой же, как над верхними кнопками, в условных пикселях
     private float ck = 1f;                           // множитель размера часов и даты, с которым построен экран
     /** Нижний край верхних кнопок и виджета погоды, в условных пикселях. */
-    private float barEnd() { return 46 + 84; }
+    private float barEnd() { return 88 + 42 * topK; }      // верхние кнопки растут от своей середины: она на одной линии с часами
     /** Насколько крупные часы с датой спускаются ниже обычных. */
     private float clockDrop() { return prefs.showClock() ? 78 * (ck - 1f) : 0; }
     private static final float END_PAD = 40f;        // отступ под матовой панелью, когда нижней панели «Настройки» нет
@@ -1150,6 +1155,27 @@ public class MainActivity extends Activity {
             arrLs.get(q).setVisibility(has && laneF[q] > 0 ? View.VISIBLE : View.GONE);
             arrRs.get(q).setVisibility(has && laneF[q] + cols < laneN[q] ? View.VISIBLE : View.GONE);
         }
+        wakeArrows();
+    }
+
+    private static final long ARROWS_SHOWN_MS = 2500;
+    private final Runnable fadeArrows = () -> {
+        for (List<StripArrow> side : java.util.Arrays.asList(arrLs, arrRs))
+            for (StripArrow a : side) a.animate().alpha(0f).setDuration(UI.anim == Prefs.ANIM_NONE ? 0 : 500);
+    };
+
+    /** Боковые стрелки видны после прокрутки или перестройки ряда и гаснут, если ряд пару секунд не трогали. */
+    private void wakeArrows() {
+        for (List<StripArrow> side : java.util.Arrays.asList(arrLs, arrRs))
+            for (StripArrow a : side) { a.animate().cancel(); a.setAlpha(1f); }
+        h.removeCallbacks(fadeArrows);
+        h.postDelayed(fadeArrows, ARROWS_SHOWN_MS);
+    }
+
+    /** Скругление подложки приложений: у круглых плиток угол панели идёт вокруг крайней плитки с тем же отступом. */
+    private float panelRadius(float w, float hh) {
+        if (shapeBuilt != Prefs.SHAPE_ROUND || pad <= 0) return 44 * s;
+        return Math.max(44 * s, Math.min(pad + Math.min(tw, th) / 2f, Math.min(w, hh) / 2f));
     }
 
     private float arrPx, arrPw;
@@ -1298,7 +1324,7 @@ public class MainActivity extends Activity {
     }
 
     private void buildTop() {
-        float topY = 46 * s, ph = 84 * s;
+        float ph = 84 * topK * s, topY = 88 * s - ph / 2;
 
         // часы справа (24-часовой формат)
         clock = UI.style(new OutlineText(this), "00:00", 96 * s * ck, 0xFFFFFFFF, GlassView.LIGHT, false);
@@ -1339,7 +1365,10 @@ public class MainActivity extends Activity {
         btnStar = glass(ph / 2, Icons.STAR, null);          // своё приложение пользователя (появляется, когда оно выбрано)
         btnStar.title = L.t("Своё приложение");
         btnStar.setOnClickListener(v -> openStar());
-        for (GlassView g : new GlassView[]{btnSearch, btnSource, btnVpn, btnNet, btnBluetooth, btnApps, btnGear, btnLauncher, btnStar}) { g.plain = true; place(g, 0, topY, ph, ph); }
+        btnRam = glass(ph / 2, Icons.RAM, null);            // приложение очистки ОЗУ, выбранное пользователем
+        btnRam.title = L.t("Очистка ОЗУ");
+        btnRam.setOnClickListener(v -> openRam());
+        for (GlassView g : new GlassView[]{btnSearch, btnSource, btnVpn, btnNet, btnBluetooth, btnApps, btnGear, btnLauncher, btnStar, btnRam}) { g.plain = true; place(g, 0, topY, ph, ph); }
         // кнопки нижней панели «Настройки», когда она перенесена наверх (см. «Кнопки настроек вверху» в настройках)
         btnApps.title = L.t("Все приложения");
         btnApps.setOnClickListener(v -> onPanelTile(0));
@@ -1354,7 +1383,7 @@ public class MainActivity extends Activity {
         btnNet.setOnClickListener(v -> { if (!kidBlocked()) UI.action(this, Settings.ACTION_WIFI_SETTINGS); });
         btnGear.setOnClickListener(v -> { if (!kidBlocked()) SystemSettings.open(this); });
         btnVpn.iconColor = 0x66FFFFFF;
-        String[] flags = {"showSearch", "srcHide", "showVpn", "showBluetooth", "showNet", "showAppsBtn", null, "showGear", "starPkg"};
+        String[] flags = {"showSearch", "srcHide", "showVpn", "showBluetooth", "showNet", "showAppsBtn", null, "showGear", "starPkg", "showRam"};
         GlassView[] defaults = buttonDefaults(true);
         for (int i = 0; i < defaults.length; i++) {
             GlassView g = defaults[i];
@@ -1518,6 +1547,16 @@ public class MainActivity extends Activity {
 
     private static final float CLOCK_AP = 0.34f;      // размер «AM/PM» относительно цифр часов
 
+    private static final float CLOCK_GAP = 28;       // просвет между капсулой и первой цифрой часов
+
+    /** Сколько места занимают цифры часов, считая от их правого края до видимого начала первой. */
+    private float clockInk() {
+        CharSequence t = clock.getText();
+        android.graphics.Rect first = new android.graphics.Rect();
+        if (t.length() > 0) clock.getPaint().getTextBounds(t.toString(), 0, 1, first);
+        return android.text.Layout.getDesiredWidth(t, clock.getPaint()) - first.left;
+    }
+
     /** Ширина часов: в 12-часовом формате добавляется место под мелкое «AM/PM»; правый край остаётся на месте. */
     private float clockWidth(boolean c12) {
         android.graphics.Paint pt = clock.getPaint();
@@ -1532,15 +1571,17 @@ public class MainActivity extends Activity {
      * Bluetooth, а также лупа рядом с ключом стоят чуть ближе остальных.
      */
     private float capsuleGap(GlassView a, GlassView b, float wa, float wb) {
+        float s = this.s * topK;        // крупные кнопки — крупнее и просветы
         if (a == btnStar && b == btnBluetooth || a == btnBluetooth && b == btnStar) return 27 * s;
         if (a == btnStar || b == btnStar) return Math.max(23 * s, 45 * s - Math.min(wa, wb) / 2);
         if (a == btnVpn && b == btnBluetooth || a == btnBluetooth && b == btnVpn) return 27 * s;
         if (a == btnSearch && b == btnVpn || a == btnVpn && b == btnSearch) return 26 * s;
+        if (a == btnRam && b == btnVpn || a == btnVpn && b == btnRam) return 26 * s;      // ракета наискось: рядом с ключом вокруг неё и так просторно
         return 33 * s;
     }
 
     private void layoutTop() {
-        float ph = 84 * s, topY = 46 * s;
+        float ph = 84 * topK * s, topY = 88 * s - ph / 2;
         float cw0 = clockWidth(prefs.clock12()), cx0 = W - mx - cw0;
         boolean clockOn = prefs.showClock();
         clock.setVisibility(clockOn ? View.VISIBLE : View.GONE);
@@ -1551,12 +1592,9 @@ public class MainActivity extends Activity {
             clock.setLayoutParams(cl);
             slots.put(clock, new RectF(cx0, (88 - 57 * ck) * s, cx0 + cw0, (88 + 47 * ck) * s));
         }
-        float clockLeft = slots.get(clock).left;
-        if (clockOn && prefs.clock12()) {
-            // часы прижаты вправо, поэтому капсула идёт вплотную к реальному тексту («9:05 AM» уже, чем «10:05 AM»), а не к запасу под самую широкую запись
-            clockTextW = android.text.Layout.getDesiredWidth(clock.getText(), clock.getPaint());
-            clockLeft = cx0 + cw0 - clockTextW - 12 * s;
-        }
+        // часы прижаты вправо, поэтому капсула идёт за самими цифрами («11:11» уже, чем «00:00»), а не за запасом под самую широкую запись
+        clockTextW = clockInk();
+        float clockLeft = cx0 + cw0 - clockTextW;
         List<GlassView> bs = new ArrayList<>();
         boolean src = showSource();
         boolean srch = prefs.showSearchBtn();
@@ -1572,6 +1610,9 @@ public class MainActivity extends Activity {
         AppRepo.AppItem star = starItem();
         btnStar.title = star != null ? star.label : L.t("Своё приложение");
         show(btnStar, !prefs.starPkg().isEmpty() && (star != null || all.isEmpty()));      // пока список приложений не загружен, кнопка уже на месте
+        AppRepo.AppItem ram = appByPkg(prefs.ramPkg());
+        btnRam.title = ram != null ? ram.label : L.t("Очистка ОЗУ");
+        show(btnRam, prefs.showRamBtn());
         for (GlassView g : buttons(true)) if (g.getVisibility() == View.VISIBLE) bs.add(g);
         topLast = bs.isEmpty() ? null : bs.get(bs.size() - 1);
         capsule.setVisibility(bs.isEmpty() ? View.GONE : View.VISIBLE);
@@ -1584,15 +1625,14 @@ public class MainActivity extends Activity {
             if (g.iconShift != shift) { g.iconShift = shift; g.invalidate(); }
             if (i > 0) cw += (widths[i - 1] + widths[i]) / 2 + capsuleGap(bs.get(i - 1), g, widths[i - 1], widths[i]);
         }
-        float edgePad = UI.tvos ? 4 * s : 0;
         // без часов капсула встаёт на их место: её правый край там же, где был правый край цифр
-        float x0 = clockOn ? clockLeft - 34 * s - cw : W - mx - cw - edgePad;
+        float x0 = clockOn ? clockLeft - CLOCK_GAP * s - cw : W - mx - cw;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) capsule.getLayoutParams();
-        lp.width = Math.round(cw + 2 * edgePad);
-        lp.leftMargin = Math.round(x0 - edgePad);
+        lp.width = Math.round(cw);
+        lp.leftMargin = Math.round(x0);
         lp.topMargin = Math.round(topY);
         capsule.setLayoutParams(lp);
-        slots.put(capsule, new RectF(x0 - edgePad, topY, x0 + cw + edgePad, topY + ph));
+        slots.put(capsule, new RectF(x0, topY, x0 + cw, topY + ph));
         float x = x0;
         for (int i = 0; i < bs.size(); i++) {
             if (i > 0) x += (widths[i - 1] + widths[i]) / 2 + capsuleGap(bs.get(i - 1), bs.get(i), widths[i - 1], widths[i]);
@@ -1669,8 +1709,17 @@ public class MainActivity extends Activity {
         }
     }
 
-    private AppRepo.AppItem starItem() {
-        String p = prefs.starPkg();
+    private AppRepo.AppItem starItem() { return appByPkg(prefs.starPkg()); }
+
+    private void openRam() {
+        AppRepo.AppItem a = appByPkg(prefs.ramPkg());
+        if (a != null) { launch(a); return; }
+        if (kidBlocked()) return;
+        GlassDialog d = SettingsActivity.ramMenu(this, prefs, all, () -> { layoutTop(); sig = sigOf(); });      // приложение не выбрано или удалено
+        if (d != null) showOver(d, null);
+    }
+
+    private AppRepo.AppItem appByPkg(String p) {
         if (!p.isEmpty()) for (AppRepo.AppItem a : all) if (a.pkg.equals(p)) return a;
         return null;
     }
@@ -1723,7 +1772,7 @@ public class MainActivity extends Activity {
             stripSpan[1] = stripR;
 
             stripShape.rewind();
-            float rr = 44 * s;
+            float rr = panelRadius(pw, ph0);
             for (int q = 0; q < lanes(); q++) {
                 float qy = py + q * rowPitch;
                 if (prefs.noPanel() || pad <= 0) {
@@ -1752,7 +1801,10 @@ public class MainActivity extends Activity {
         fl.topMargin = Math.round(py);
         fl.width = Math.round(pw);
         fl.height = Math.round(ph0);
-        frost.radius = 44 * s;
+        // подложка большая и рисуется в несколько проходов с обрезкой по контуру: в готовом слое на каждом кадре движения это одна картинка.
+        // Очень высокую (много рядов) в слой не берём — не всякая видеокарта осилит такую текстуру
+        frost.setLayerType(fl.height <= 2 * H ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
+        frost.radius = panelRadius(pw, ph0);
         frost.setLayoutParams(fl);
         frost.setVisibility(prefs.noPanel() ? View.INVISIBLE : View.VISIBLE);
         boolean pt = prefs.panelTop();
@@ -1832,7 +1884,7 @@ public class MainActivity extends Activity {
     private String sigOf() {
         return prefs.hidden().toString() + prefs.order() + Folders.raw(prefs) + prefs.solid() + prefs.hideCity() + prefs.showDate() + prefs.showClock()
                 + prefs.cols() + prefs.strip() + prefs.bgShown() + prefs.showSourceBtn() + prefs.showSearchBtn() + prefs.showVpnBtn() + prefs.showNetBtn() + prefs.showBluetoothBtn() + prefs.showGearBtn() + prefs.showWeather() + prefs.panelTop()
-                + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.showNames() + prefs.titleSize() + prefs.anim() + prefs.lightMode() + prefs.showAppsBtn() + prefs.starPkg() + prefs.stripCols() + prefs.buttonOrder(true) + prefs.buttonOrder(false);
+                + prefs.showTitle() + prefs.showHdrs() + prefs.clock12() + prefs.tileSize() + prefs.gridPin() + prefs.gridAlign() + prefs.glow() + prefs.readableText() + prefs.labelPos() + prefs.noPanel() + prefs.showNames() + prefs.titleSize() + prefs.anim() + prefs.lightMode() + prefs.showAppsBtn() + prefs.starPkg() + prefs.ramPkg() + prefs.showRamBtn() + prefs.stripCols() + prefs.buttonOrder(true) + prefs.buttonOrder(false);
     }
 
     /**
@@ -2025,7 +2077,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (generation != appsLoad) return;
                 all = l;
-                if (!prefs.starPkg().isEmpty()) layoutTop();        // название кнопки со звёздочкой и сама она зависят от списка
+                if (!prefs.starPkg().isEmpty() || !prefs.ramPkg().isEmpty()) layoutTop();        // название кнопки со звёздочкой и сама она зависят от списка
                 if (deletePkg != null) {
                     boolean gone = System.currentTimeMillis() - deleteAt < 120000;
                     for (AppRepo.AppItem x : l) if (x.pkg.equals(deletePkg)) gone = false;
@@ -2246,7 +2298,7 @@ public class MainActivity extends Activity {
     private static final int MOVE_ACCENT = 0xFFFFC53D;
 
     private GlassView[] buttonDefaults(boolean top) {
-        return top ? new GlassView[]{btnSearch, btnSource, btnVpn, btnBluetooth, btnNet, btnApps, btnLauncher, btnGear, btnStar} : setTiles;
+        return top ? new GlassView[]{btnSearch, btnSource, btnVpn, btnBluetooth, btnNet, btnApps, btnLauncher, btnGear, btnStar, btnRam} : setTiles;
     }
 
     private List<GlassView> buttons(boolean top) {
@@ -2258,6 +2310,7 @@ public class MainActivity extends Activity {
             if (i >= 0 && i < defaults.length && !ordered.contains(defaults[i])) ordered.add(defaults[i]);
         } catch (NumberFormatException ignored) {}
         if (top && !ordered.contains(btnStar)) ordered.add(0, btnStar);      // пока звёздочку не переставляли, она крайняя слева: шестерня остаётся с краю
+        if (top && !ordered.contains(btnRam)) ordered.add(ordered.indexOf(btnStar) + 1, btnRam);
         for (GlassView g : defaults) if (!ordered.contains(g)) ordered.add(g);
         return ordered;
     }
@@ -2266,10 +2319,10 @@ public class MainActivity extends Activity {
 
     private void buttonMenu(GlassView g) {
         if (kidBlocked()) return;
-        boolean provider = g == btnVpn || g == btnSearch || g == btnSource || g == btnStar;
+        boolean provider = g == btnVpn || g == btnSearch || g == btnSource || g == btnStar || g == btnRam;
         String[] items = g == btnLauncher ? new String[]{L.t("Переместить")} : provider && !(g == btnSource && ownSourceOnly()) ? new String[]{L.t("Переместить"), L.t("Скрыть"),
                 g == btnSource ? L.t(prefs.srcOwnMenu() ? "Использовать системное меню источников" : "Использовать встроенное меню лаунчера")
-                : L.t(g == btnVpn ? "Сменить VPN-клиент" : g == btnStar ? "Сменить приложение" : "Сменить провайдера поиска")}
+                : L.t(g == btnVpn ? "Сменить VPN-клиент" : g == btnStar ? "Сменить приложение" : g == btnRam ? "Сменить провайдера очистки ОЗУ" : "Сменить провайдера поиска")}
                 : new String[]{L.t("Переместить"), L.t("Скрыть")};
         showOver(GlassDialog.menu(this, g.title, items, i -> {
             if (i == 0) startButtonMove(g);
@@ -2277,6 +2330,7 @@ public class MainActivity extends Activity {
             else if (g == btnSource) prefs.setSrcOwnMenu(!prefs.srcOwnMenu());
             else if (g == btnVpn) pickVpnClient(false);
             else if (g == btnStar) showOver(SettingsActivity.starMenu(this, prefs, all, () -> { layoutTop(); sig = sigOf(); }), null);
+            else if (g == btnRam) { GlassDialog rd = SettingsActivity.ramMenu(this, prefs, all, () -> { layoutTop(); sig = sigOf(); }); if (rd != null) showOver(rd, null); }
             else onSearchClick(true);
         }), null);
     }
@@ -2674,11 +2728,11 @@ public class MainActivity extends Activity {
             android.text.SpannableString sp = new android.text.SpannableString(t + " " + ap);
             sp.setSpan(new android.text.style.RelativeSizeSpan(CLOCK_AP), t.length(), sp.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             clock.setText(sp);
-            // ширина записи меняется только при переходе 9→10 и 12→1: тогда капсула один раз пересаживается к часам
-            if (capsule != null && prefs.showClock() && Math.abs(android.text.Layout.getDesiredWidth(sp, clock.getPaint()) - clockTextW) > 2) layoutTop();
         } else {
             clock.setText(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(d));
         }
+        // начало записи сдвигается несколько раз в сутки (другая первая цифра, 9→10): тогда капсула пересаживается к часам
+        if (capsule != null && prefs.showClock() && Math.abs(clockInk() - clockTextW) > 2) layoutTop();
         String ds = new SimpleDateFormat(L.en() ? "EEEE, MMMM d" : "EEEE, d MMMM", L.locale()).format(d);
         dateTv.setText(ds.toUpperCase(L.locale()));
     }
@@ -2962,6 +3016,10 @@ public class MainActivity extends Activity {
     private static final float WEATHER_TEMP_SIZE = 0.67f;
     private static final float WEATHER_TEXT_SIZE = 0.28f;
     private static final float WEATHER_RIGHT_PADDING = 0.50f; // ещё около10px при1920x1080, независимо от шрифта
+    private static final float WEATHER_TIGHT_PADDING = 0.30f;      // в тесноте тексту отдаётся и часть правого поля
+    private static final float WEATHER_MIN_K = 0.70f;              // до какой доли уменьшаются значок и температура, прежде чем мельчает текст
+    private static final float WEATHER_MIN_WIDTH = 6.95f;
+    private static final float WEATHER_EXTRA = 0.10f;              // запас вправо сверх содержимого
     private final android.graphics.Rect weatherTextBounds = new android.graphics.Rect();
 
     /** Виджет растёт вправо по содержимому до капсулы (или часов), сохраняя между ними просвет. */
@@ -2990,7 +3048,10 @@ public class MainActivity extends Activity {
         float edge = bar || prefs.showClock() ? slots.get(bar ? capsule : clock).left : W - mx;
         float available = edge - lp.leftMargin - 24 * s;
         int limit = Math.max(1, (int) available);
-        int width = Math.min(limit, (int) Math.ceil(Math.max(height * 6.95f, content + height * WEATHER_RIGHT_PADDING)));      // 6.95h: даже без города виджет не огрызок
+        // по содержимому плюс WEATHER_EXTRA вправо; меньше WEATHER_MIN_WIDTH (высот обычной таблетки) не бывает, чтобы не выглядеть огрызком.
+        // Минимум от размера верхних кнопок не растёт: на «Крупном» виджет иначе занимал лишнее место
+        float fit = content + Math.max(height * WEATHER_RIGHT_PADDING, content * WEATHER_EXTRA);
+        int width = Math.min(limit, (int) Math.ceil(Math.max(height / topK * WEATHER_MIN_WIDTH, fit)));
         if (lp.width == width) return;
         lp.width = width;
         weatherPill.setLayoutParams(lp);
@@ -3047,19 +3108,26 @@ public class MainActivity extends Activity {
             return;
         }
         Weather.Pt p = wd.cur;
-        Icons.weather(c, p.icon, hh * 0.58f, hh * 0.475f, hh * 0.37f, v.tp);
         String t = Weather.temp(p.t);
-        float x = hh * 1.1f;
-        float tempSize = hh * WEATHER_TEMP_SIZE;
+        String[] lines = weatherLines(p);
+        float tempW = measureWeatherText(v.tp, t, hh * WEATHER_TEMP_SIZE, GlassView.MED);
+        float textWidth = Math.max(measureWeatherText(v.tp, lines[0], hh * WEATHER_TEXT_SIZE, GlassView.REG),
+                measureWeatherText(v.tp, lines[1], hh * WEATHER_TEXT_SIZE, GlassView.REG));
+        // справа много кнопок: сначала уменьшаются значок и температура, и только потом — шрифт двух строк
+        float k = 1f, rightPad = WEATHER_RIGHT_PADDING;
+        if (hh * (1.35f + rightPad) + tempW + textWidth > w) {
+            rightPad = WEATHER_TIGHT_PADDING;
+            k = Math.max(WEATHER_MIN_K, Math.min(1f, (w - hh * (0.46f + rightPad) - textWidth) / (hh * 0.89f + tempW)));
+        }
+        Icons.weather(c, p.icon, hh * (0.21f + 0.37f * k), hh * 0.475f, hh * 0.37f * k, v.tp);
+        float x = hh * (0.21f + 0.89f * k);
+        float tempSize = hh * WEATHER_TEMP_SIZE * k;
         v.tp.setTypeface(GlassView.MED);
         v.tp.setTextSize(tempSize * UI.fs);
         v.tp.getTextBounds(t, 0, t.length(), weatherTextBounds);
         v.text(c, t, x, hh / 2f - weatherTextBounds.exactCenterY(), tempSize, main, 2, Paint.Align.LEFT, 0);
-        float x2 = x + v.tp.measureText(t) + hh * 0.25f, mw = w - x2 - hh * WEATHER_RIGHT_PADDING;
+        float x2 = x + v.tp.measureText(t) + hh * 0.25f, mw = w - x2 - hh * rightPad;
         if (mw <= 0) return;
-        String[] lines = weatherLines(p);
-        float textWidth = Math.max(measureWeatherText(v.tp, lines[0], hh * WEATHER_TEXT_SIZE, GlassView.REG),
-                measureWeatherText(v.tp, lines[1], hh * WEATHER_TEXT_SIZE, GlassView.REG));
         float textSize = WEATHER_TEXT_SIZE * Math.min(1f, Math.max(0.1f, mw - 1f) / Math.max(1f, textWidth));
         twoLines(c, v, x2, lines[0], textSize,
                 dark ? main : 0xF2FFFFFF, lines[1], textSize, sub, mw);

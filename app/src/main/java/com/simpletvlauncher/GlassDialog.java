@@ -511,9 +511,9 @@ public class GlassDialog extends Dialog {
     }
 
     /**
-     * Текст любой длины и кнопки под ним: две — в ряд, три и больше — столбиком, чтобы подписи не обрезались. Окно растёт вместе с текстом, пока помещается на экране; дальше текст
+     * Текст любой длины и кнопки под ним столбиком, чтобы подписи не обрезались. Окно растёт вместе с текстом, пока помещается на экране; дальше текст
      * прокручивается, а кнопки остаются на месте. Затухающий край показывает, что есть продолжение.
-     * При кнопках столбиком непоместившийся текст открывается выбранным (в рамке): вверх и вниз листают, из конца «вниз» ведёт на первую кнопку.
+     * Непоместившийся текст открывается выбранным (в рамке): вверх и вниз листают, из конца «вниз» ведёт на первую кнопку. Помещается весь — сразу выбрана кнопка.
      */
     static GlassDialog notes(Context c, String title, String text, String[] buttons, final OnPick cb) {
         final float s = UI.scale(c);
@@ -524,8 +524,7 @@ public class GlassDialog extends Dialog {
         tv.setEllipsize(null);
         tv.setLineSpacing(0, 1.15f);
         tv.setPadding(room + textStart(s), 0, room + textStart(s), 0);
-        final boolean column = buttons.length > 2;
-        final int max = Math.round((column ? 440 : 600) * s);
+        final int max = Math.round((buttons.length > 2 ? 440 : 530) * s);       // чем меньше кнопок, тем выше рамка с текстом
         ScrollView sv = new ScrollView(c) {
             @Override protected void onMeasure(int width, int height) {
                 super.onMeasure(width, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST));
@@ -540,7 +539,7 @@ public class GlassDialog extends Dialog {
         col.setOrientation(LinearLayout.VERTICAL);      // обрезка детей не отключается: иначе текст выезжает под кнопки
         col.addView(sv, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout line = new LinearLayout(c);
-        line.setOrientation(column ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        line.setOrientation(LinearLayout.VERTICAL);
         line.setClipChildren(false);
         line.setClipToPadding(false);
         line.setPadding(room, room / 2, room, room / 2);
@@ -549,35 +548,33 @@ public class GlassDialog extends Dialog {
             final int idx = i;
             GlassView r = row(c, buttons[i], s);
             r.setOnClickListener(v -> { ref[0].dismiss(); cb.pick(idx); });
-            LinearLayout.LayoutParams lp = column ? new LinearLayout.LayoutParams(-1, Math.round(80 * s)) : new LinearLayout.LayoutParams(0, Math.round(80 * s), 1f);
-            if (i > 0) { if (column) lp.topMargin = Math.round(10 * s); else lp.leftMargin = Math.round(32 * s); }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.round(80 * s));
+            if (i > 0) lp.topMargin = Math.round(10 * s);
             line.addView(r, lp);
         }
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
         bl.topMargin = Math.round(18 * s);
         col.addView(line, bl);
-        ref[0] = base(c, title, col, s, column ? 900 : 1100);      // столбик кнопок — той же ширины, что окно доступа к спецвозможностям
+        ref[0] = base(c, title, col, s, 900);      // той же ширины, что окно доступа к спецвозможностям
         ref[0].reading = sv;
-        ref[0].stacked = column;
+        ref[0].stacked = true;
         ref[0].alignTitle(room);
         View first = line.getChildAt(0);
         ref[0].initialFocus = first;
-        if (column) {
-            tv.setPadding(tv.getPaddingLeft(), Math.round(12 * s), tv.getPaddingRight(), Math.round(12 * s));
-            android.graphics.drawable.GradientDrawable frame = new android.graphics.drawable.GradientDrawable();
-            frame.setCornerRadius(24 * s);
-            frame.setColor(0x1AFFFFFF);
-            frame.setStroke(Math.max(1, Math.round(3 * s)), 0xCCFFFFFF);
-            android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
-            states.addState(new int[]{android.R.attr.state_focused}, new android.graphics.drawable.InsetDrawable(frame, room, 0, room, 0));
-            sv.setBackground(states);       // InsetDrawable задаёт отступы фона, у прокрутки они не нужны
-            sv.setPadding(0, 0, 0, 0);
-            if (android.os.Build.VERSION.SDK_INT >= 26) sv.setDefaultFocusHighlightEnabled(false);
-        }
+        tv.setPadding(tv.getPaddingLeft(), Math.round(12 * s), tv.getPaddingRight(), Math.round(12 * s));
+        android.graphics.drawable.GradientDrawable frame = new android.graphics.drawable.GradientDrawable();
+        frame.setCornerRadius(24 * s);
+        frame.setColor(0x1AFFFFFF);
+        frame.setStroke(Math.max(1, Math.round(3 * s)), 0xCCFFFFFF);
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, new android.graphics.drawable.InsetDrawable(frame, room, 0, room, 0));
+        sv.setBackground(states);       // InsetDrawable задаёт отступы фона, у прокрутки они не нужны
+        sv.setPadding(0, 0, 0, 0);
+        if (android.os.Build.VERSION.SDK_INT >= 26) sv.setDefaultFocusHighlightEnabled(false);
         ref[0].setOnShowListener(d -> {
             first.requestFocus();
             // помещается ли текст, известно только после разметки окна
-            if (column) sv.post(() -> {
+            sv.post(() -> {
                 if (!sv.canScrollVertically(1)) return;
                 sv.setFocusable(true);
                 sv.requestFocus();
@@ -655,6 +652,8 @@ public class GlassDialog extends Dialog {
         d.panelView = panel;
         // длинный заголовок вместе с отступом не обрезается: окно шире (отступ 24 и поля по бокам)
         widthRef = Math.max(widthRef, Math.min(1500, (int) Math.ceil(t.getPaint().measureText(title) / s) + INSET + 40));
+        // размытая подложка (Backdrop) покрывает средние 70% ширины экрана: окно шире получало по бокам неразмытые полосы
+        widthRef = Math.min(widthRef, 1272);
         d.setContentView(panel, new ViewGroup.LayoutParams(Math.round(widthRef * s) + 2 * pad, ViewGroup.LayoutParams.WRAP_CONTENT));
         Window w = d.getWindow();
         if (w != null) {
@@ -930,7 +929,12 @@ public class GlassDialog extends Dialog {
             col.setClipToPadding(false);
         }
         line.addView(col, side);
-        GlassDialog d = base(c, title, line, s, 1360);
+        GlassDialog d = base(c, title, line, s, 1272);
+        // заголовок вровень с левым краем картинки: без отступа и без собственного поля первой буквы
+        d.titleView.setPadding(0, 0, 0, 0);
+        android.graphics.Rect first = new android.graphics.Rect();
+        if (!title.isEmpty()) d.titleView.getPaint().getTextBounds(title, 0, 1, first);
+        d.titleView.setTranslationX(-first.left);
         close.setOnClickListener(v -> d.dismiss());
         d.initialFocus = close;
         d.setOnShowListener(x -> close.requestFocus());

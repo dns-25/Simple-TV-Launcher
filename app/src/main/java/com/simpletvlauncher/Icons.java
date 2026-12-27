@@ -12,7 +12,7 @@ public final class Icons {
             SRC_HDMI = 20, SRC_DP = 21, SRC_AV = 22, SRC_SVIDEO = 23, SRC_COMPONENT = 24,
             SRC_VGA = 25, SRC_DVI = 26, SRC_SCART = 27, SRC_TUNER = 28, EYE = 31, BLUETOOTH = 32, BLUETOOTH_CONNECTED = 33,
             BT_HEADPHONES = 34, BT_SPEAKER = 35, BT_GAMEPAD = 36, BT_REMOTE = 37,
-            BT_KEYBOARD = 38, BT_MOUSE = 39, STAR = 40;
+            BT_KEYBOARD = 38, BT_MOUSE = 39, STAR = 40, RAM = 41;
 
     private Icons() {}
 
@@ -33,7 +33,7 @@ public final class Icons {
         EDGES.put(type, e); return e;
     }
 
-    static android.graphics.Bitmap ethBmp, srcBmp, refreshBmp, vpnBmp, gearBmp;
+    static android.graphics.Bitmap ethBmp, srcBmp, refreshBmp, vpnBmp, gearBmp, ramBmp;
     private static float vpnShift = Float.NaN, ethShift = Float.NaN; // центр видимого рисунка без прозрачных полей
 
     private static float shiftOf(android.graphics.Bitmap b) {
@@ -136,6 +136,7 @@ public final class Icons {
         if (vpnBmp == null) vpnBmp = vector(c, R.drawable.ic_vpn, 320, 174);
         if (srcBmp == null) srcBmp = vector(c, R.drawable.ic_src, 160, 149);
         if (ethBmp == null) ethBmp = vector(c, R.drawable.ic_eth, 208, 176);
+        if (ramBmp == null) ramBmp = vector(c, R.drawable.ic_ram, 256, 256);
     }
 
     // ---------- гладкая отрисовка растровых значков ----------
@@ -436,6 +437,17 @@ public final class Icons {
             case SRC_VGA: case SRC_DVI: case SRC_SCART: case SRC_TUNER:
                 source(c, type, cx, cy, r, p);
                 break;
+            case RAM: {
+                // ракета (кнопка приложения очистки ОЗУ)
+                if (ramBmp == null) break;
+                float h2 = r * 2f;
+                p.setStyle(Paint.Style.FILL);
+                p.setFilterBitmap(true);
+                p.setColorFilter(new android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN));
+                drawBmp(c, ramBmp, cx, cy, h2, h2, p, color, false);
+                p.setColorFilter(null);
+                break;
+            }
             case STAR: {
                 // звезда со скруглёнными лучами (кнопка своего приложения); координаты из рисунка 512×512, центр 256
                 float k = r * 1.7f / 500f;

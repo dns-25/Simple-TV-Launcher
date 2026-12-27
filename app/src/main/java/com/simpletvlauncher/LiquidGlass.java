@@ -138,7 +138,8 @@ final class LiquidGlass extends View implements Choreographer.FrameCallback, Vie
         int w = g.getWidth(), h = g.getHeight();
         // Кнопки капсулы сохраняют размер кольца и при перемещении (solidFocus выключен).
         // уменьшенное кольцо — только у круглых кнопок: квадратная плитка приложения (в папке) тоже w == h, и обводка выходила меньше неё
-        float scale = g.floating && (g.solidFocus || g.plain) && w == h && !(g instanceof MainActivity.AppTile) ? 0.96f : g.liquidScale();
+        float scale = g.floating && (g.solidFocus || g.plain) && w == h && !(g instanceof MainActivity.AppTile)
+                ? (g.plain ? 1f : 0.96f) : g.liquidScale();      // у кнопок капсулы круг в её высоту: иначе в торцах виден зазор
         g.getLocationInWindow(at);
         float x = at[0] + (w / 2f + g.focusOffset()) * g.getScaleX(), y = at[1] + h * g.getScaleY() / 2f;
         boolean snapShape = g.instantFocus || !shown;
