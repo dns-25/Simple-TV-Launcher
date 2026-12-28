@@ -195,7 +195,7 @@ final class Saver {
         h.removeCallbacks(freeDecoder);
         host.starting();
         if (veil != null) {                 // прямой вывод: растворяется только завеса
-            veil.animate().alpha(0f).setStartDelay(120).setDuration(200);
+            veil.animate().alpha(0f).setStartDelay(VideoBg.DIRECT_LAG_MS).setDuration(200);
         } else v.animate().alpha(1f).setDuration(FADE_IN).withEndAction(() -> {
             if (view != v) return;
             covering = v;

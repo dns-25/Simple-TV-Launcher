@@ -883,6 +883,8 @@ public class SettingsActivity extends ScreenActivity {
     private String ramLabel() {
         String p = prefs.ramPkg();
         if (p.isEmpty()) return L.t("не задано");
+        AppRepo.AppItem screen = RamApps.screen(this, p);
+        if (screen != null) return screen.label;
         try { return AppRepo.name(this, p); }
         catch (Throwable t) { return L.t("не установлено"); }
     }

@@ -295,6 +295,7 @@ s centre button just shakes on each press. 6 presses are needed in total (arrows
 ["не выбрано","not selected","не вибрано"],
 ["не задан","not set","не задано"],
 ["не задано","not set","не задано"],
+["Не задано","Not set","Не задано"],
 ["Не использовать","Do not use","Не використовувати"],
 ["Не удалось восстановить: ","Could not restore: ","Не вдалося відновити: "],
 ["Не удалось начать поиск. Проверьте Bluetooth и разрешения","Could not start discovery. Check Bluetooth and permissions","Не вдалося почати пошук. Перевірте Bluetooth і дозволи"],

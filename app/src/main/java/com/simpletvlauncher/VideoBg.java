@@ -34,6 +34,10 @@ import java.nio.ByteBuffer;
 public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureListener, SurfaceHolder.Callback {
     private static final long[] RETRY_MS = {150, 700, 1500, 3000, 6000};    // паузы между попытками: чужой декодер освобождается не сразу
 
+    /** Прямой вывод: на части телевизоров кадр декодера доходит до экрана на полсекунды позже уведомления —
+     *  неподвижный первый кадр держится поверх это время, иначе между ним и видео мелькает чёрный экран. */
+    static final long DIRECT_LAG_MS = 800;
+
     private File file;
     private int vw, vh;
     private boolean wantPlay, paused;
@@ -408,7 +412,7 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
     private void shown() {
         final ImageView c = cover;
         if (c != null && c.getVisibility() == VISIBLE)     // кадр видео доходит до экрана чуть позже уведомления
-            c.animate().alpha(0f).setStartDelay(120).setDuration(200).withEndAction(() -> c.setVisibility(GONE));
+            c.animate().alpha(0f).setStartDelay(DIRECT_LAG_MS).setDuration(200).withEndAction(() -> c.setVisibility(GONE));
         Runnable r = firstFrame;
         firstFrame = null;
         if (r != null) r.run();

@@ -1131,6 +1131,22 @@ public class MainActivity extends Activity {
         if (!(getCurrentFocus() instanceof AppTile) && hlGrid.getAlpha() != 1f) { hlGrid.setAlpha(1f); hlGridR.setAlpha(1f); }
     }
 
+    /** Видимая плитка той же ленты, ближайшая по горизонтали к кнопке, с которой уходит выбор. */
+    private View stripEntry(View from, AppTile found) {
+        int q = laneOf(tiles.indexOf(found)), first = laneS[q] + laneF[q], end = Math.min(first + cols, laneS[q] + laneN[q]);
+        int[] p = new int[2];
+        from.getLocationOnScreen(p);
+        float cx = p[0] + from.getWidth() / 2f, best = Float.MAX_VALUE;
+        View res = found;
+        for (int i = first; i < Math.min(end, tiles.size()); i++) {
+            View t = tiles.get(i);
+            t.getLocationOnScreen(p);
+            float d = Math.abs(p[0] + t.getWidth() / 2f - cx);
+            if (d < best) { best = d; res = t; }
+        }
+        return res;
+    }
+
     /** Сдвигает окно ленты так, чтобы плитка с этим номером была видна целиком. */
     private void stripReveal(int idx) {
         if (!stripOn() || idx < 0 || tiles.isEmpty()) return;
@@ -1610,7 +1626,7 @@ public class MainActivity extends Activity {
         AppRepo.AppItem star = starItem();
         btnStar.title = star != null ? star.label : L.t("Своё приложение");
         show(btnStar, !prefs.starPkg().isEmpty() && (star != null || all.isEmpty()));      // пока список приложений не загружен, кнопка уже на месте
-        AppRepo.AppItem ram = appByPkg(prefs.ramPkg());
+        AppRepo.AppItem ram = ramItem();
         btnRam.title = ram != null ? ram.label : L.t("Очистка ОЗУ");
         show(btnRam, prefs.showRamBtn());
         for (GlassView g : buttons(true)) if (g.getVisibility() == View.VISIBLE) bs.add(g);
@@ -1711,8 +1727,14 @@ public class MainActivity extends Activity {
 
     private AppRepo.AppItem starItem() { return appByPkg(prefs.starPkg()); }
 
+    /** Что открывает ракета: экран очистки выбранного приложения, если он есть, иначе само приложение. */
+    private AppRepo.AppItem ramItem() {
+        AppRepo.AppItem s = RamApps.screen(this, prefs.ramPkg());
+        return s != null ? s : appByPkg(prefs.ramPkg());
+    }
+
     private void openRam() {
-        AppRepo.AppItem a = appByPkg(prefs.ramPkg());
+        AppRepo.AppItem a = ramItem();
         if (a != null) { launch(a); return; }
         if (kidBlocked()) return;
         GlassDialog d = SettingsActivity.ramMenu(this, prefs, all, () -> { layoutTop(); sig = sigOf(); });      // приложение не выбрано или удалено
@@ -2519,6 +2541,13 @@ public class MainActivity extends Activity {
         }
         // из верхнего ряда в сторону «в никуда» выбор не уходит: на список приложений — только кнопкой «Вниз»
         if (!moving && ((fv == topLast && kc == KeyEvent.KEYCODE_DPAD_RIGHT) || (fv == weatherPill && kc == KeyEvent.KEYCODE_DPAD_LEFT))) return true;
+        // «бесконечная лента»: извне (кнопки сверху и снизу, плашки) выбор входит только в видимую плитку, а не в спрятанную за краем окна
+        if (!moving && stripOn() && fv != null && !(fv instanceof AppTile) && e.getAction() == KeyEvent.ACTION_DOWN
+                && kc >= KeyEvent.KEYCODE_DPAD_UP && kc <= KeyEvent.KEYCODE_DPAD_RIGHT) {
+            View next = android.view.FocusFinder.getInstance().findNextFocus(root, fv, kc == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP
+                    : kc == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN : kc == KeyEvent.KEYCODE_DPAD_LEFT ? View.FOCUS_LEFT : View.FOCUS_RIGHT);
+            if (next instanceof AppTile) { stripEntry(fv, (AppTile) next).requestFocus(); return true; }
+        }
         // «бесконечная лента»: влево и вправо по всей ленте, окно с плитками за выбором двигается само (см. onFocused)
         if (!moving && stripOn() && fv instanceof AppTile && e.getAction() == KeyEvent.ACTION_DOWN
                 && (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT)) {
