@@ -123,6 +123,26 @@ final class Folders {
         p.setOrder(o);
     }
 
+    /** Приложение, для которого из меню папки открыт системный диалог удаления. */
+    static String deleting;
+
+    /** Диалог удаления подтверждён и приложения больше нет: оно выходит из папки; опустевшая папка исчезает, её место занимает следующая плитка. */
+    static void forgetDeleted(android.content.Context c, Prefs p) {
+        String pkg = deleting;
+        if (pkg == null) return;
+        try { c.getPackageManager().getPackageInfo(pkg, 0); return; }       // ещё установлено: удаление идёт или отменено
+        catch (android.content.pm.PackageManager.NameNotFoundException gone) { deleting = null; }
+        List<F> list = load(p);
+        List<String> o = order(p);
+        o.remove(pkg);
+        for (int i = list.size() - 1; i >= 0; i--) {
+            F f = list.get(i);
+            if (f.apps.remove(pkg) && f.apps.isEmpty()) { list.remove(i); o.remove(f.token()); }
+        }
+        save(p, list);
+        p.setOrder(o);
+    }
+
     /** Папку убирают: приложения встают на её место на ленте. */
     static void dissolve(Prefs p, String id) {
         List<F> list = load(p);

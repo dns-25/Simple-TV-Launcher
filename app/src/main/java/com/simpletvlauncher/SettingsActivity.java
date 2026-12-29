@@ -60,6 +60,7 @@ public class SettingsActivity extends ScreenActivity {
             @Override public void covered() {}
             @Override public void restore() { liquid.hold(false); }
             @Override public boolean blocked() { return false; }
+            @Override public void closeMenus() {}
             @Override public void hold() {}
         }, true);
 

@@ -449,9 +449,9 @@ public class MainActivity extends Activity {
         saver = new Saver(this, root, new Saver.Host() {
             @Override public void starting() { liquid.hold(true); saverSeen = true; }      // стеклянная пластина лежит поверх окна и перекрыла бы заставку
             @Override public void covered() {
+                // поверхность прямого вывода не прячется: на ней остаётся последний кадр, и после заставки ролик идёт с того же места.
+                // Видео заставки лежит выше неё (VideoBg.overlay)
                 MainActivity.this.video.suspend();
-                // поверхность прямого вывода лежит под окном и иначе просвечивала бы сквозь видео заставки
-                if (MainActivity.this.video.direct()) MainActivity.this.video.setVisibility(View.GONE);
             }
             @Override public void restore() {
                 liquid.hold(false);
@@ -463,6 +463,7 @@ public class MainActivity extends Activity {
                 applyBackground();
             }
             @Override public boolean blocked() { return saverBlocked(); }
+            @Override public void closeMenus() { GlassDialog.closeAll(MainActivity.this); }
             @Override public void hold() { MainActivity.this.video.pause(); }
         }, false);
         hlTop = new HighlightView(this);
@@ -629,6 +630,8 @@ public class MainActivity extends Activity {
             if (onScreen == MainActivity.this && "homekey".equals(i.getStringExtra("reason"))) homeAtOnce();
         }
     };
+
+    static boolean focused() { MainActivity m = onScreen; return m != null && m.hasWindowFocus(); }
 
     /** «Домой», пока рабочий стол уже на экране: отрабатывается на месте, так же быстро, как «Назад». false — стола на экране нет. */
     static boolean homeIfShown() {
@@ -2106,6 +2109,7 @@ public class MainActivity extends Activity {
                     if (gone) pendingFocus = deleteIdx;     // как при скрытии: на место удалённого встало правое соседнее, у крайнего правого — левое
                     deletePkg = null;
                 }
+                Folders.forgetDeleted(MainActivity.this, prefs);
                 applyApps();
                 if (!ready) h.postDelayed(reveal, 60);      // после того как плитки разложатся по местам
             });

@@ -44,6 +44,12 @@ public class GlassDialog extends Dialog {
     static long closedAt;                       // когда закрылось последнее окно (uptime): смену обоев после него ждём не меньше секунды
     static boolean anyOpen() { return !OPEN.isEmpty(); }
 
+    /** Закрыть все окна этого экрана, верхние первыми: перед заставкой, иначе меню осталось бы поверх неё. */
+    static void closeAll(Context a) {
+        java.util.ArrayList<GlassDialog> mine = new java.util.ArrayList<>(OPEN);
+        for (int i = mine.size() - 1; i >= 0; i--) if (mine.get(i).owner == a) mine.get(i).dismiss();
+    }
+
     /** Сколько окон уже лежит под новым на этом экране: чем больше слоёв, тем сильнее размытие того, что видно сквозь стекло. */
     static int layersUnder(Context a) {
         int n = 0;

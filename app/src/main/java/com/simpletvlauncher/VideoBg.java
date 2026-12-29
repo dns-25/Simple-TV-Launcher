@@ -67,6 +67,9 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
     /** Онлайн-видеофон (null — обычный файл, который крутится по кругу). */
     void setPlaylist(AerialCatalog.Playlist p) { list = p; }
 
+    /** Прямой вывод: эта поверхность лежит поверх других (заставка над видеофоном), но всё так же под окном. До показа на экране. */
+    void overlay() { if (surface != null) surface.setZOrderMediaOverlay(true); }
+
     /** Видео уходит на экран напрямую. */
     boolean direct() { return surface != null; }
 
@@ -171,6 +174,7 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
     }
 
     public void setSource(File f) {
+        dissolving = null;
         output();
         if (file != null && f != null && file.equals(f) && file.lastModified() == lastMod) return;
         boolean was = worker != null;
@@ -194,6 +198,10 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
      */
     public void swapTo(File f) {
         if (file != null && f != null && file.equals(f) && file.lastModified() == lastMod) return;
+        if (surface != null && cover != null && f != null && UI.anim != Prefs.ANIM_NONE && surfaceReady && worker != null && wantPlay && !paused && isShown()) {
+            dissolve(f);
+            return;
+        }
         android.view.ViewGroup parent = getParent() instanceof android.view.ViewGroup ? (android.view.ViewGroup) getParent() : null;
         Bitmap snap = null;
         if (UI.anim != Prefs.ANIM_NONE && parent != null && worker != null && !paused && isShown() && texture != null && texture.isAvailable() && getWidth() > 0 && getHeight() > 0) {
@@ -211,6 +219,35 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
         firstFrame = () -> fadeGhost(g);
         ghostGiveUp = () -> fadeGhost(g);
         postDelayed(ghostGiveUp, 4000);        // новое видео не запустилось — кадр всё равно уходит
+    }
+
+    private String dissolving;      // прямой вывод: ролик, в кадр которого сейчас растворяется прежний
+    private boolean holdFirst;      // следующий декодер постоит на первом кадре, пока тот же кадр-завеса не растворится
+
+    /**
+     * Смена ролика при прямом выводе: кадр с поверхности снять нельзя, зато завеса лежит в окне поверх неё и проявляется плавно.
+     * Прежнее видео растворяется в первый кадр нового, новый ролик запускается под ним и трогается, когда завеса ушла — без скачка.
+     */
+    private void dissolve(final File f) {
+        final String key = posterKey(f);
+        if (key.equals(dissolving)) return;
+        dissolving = key;
+        new Thread(() -> {
+            final Bitmap b = poster(f);
+            post(() -> {
+                if (!key.equals(dissolving) || cover == null) return;
+                if (b == null) { setSource(f); return; }
+                cover.animate().cancel();
+                cover.setImageBitmap(b);
+                cover.setAlpha(0f);
+                cover.setVisibility(VISIBLE);
+                cover.animate().alpha(1f).setStartDelay(0).setDuration(900).withEndAction(() -> {
+                    if (!key.equals(dissolving)) return;
+                    holdFirst = true;
+                    setSource(f);
+                });
+            });
+        }).start();
     }
 
     /** Следующий ролик не скачан, и этот начинается заново: последний кадр остаётся поверх и плавно растворяется в начало, без рывка. */
@@ -283,12 +320,12 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
 
     /**
      * Под заставкой: декодер освобождается, но запоминается место в ролике, и после заставки он продолжается с того же кадра
-     * (последний кадр всё это время остаётся на TextureView). При прямом выводе поверхность пересоздаётся с первым кадром
-     * ролика поверх, поэтому там ролик, как и раньше, начинается с начала.
+     * (последний кадр всё это время остаётся на экране). Если поверхность прямого вывода за это время уничтожена,
+     * ролик начинается с начала с кадром-заглушкой.
      */
     void suspend() {
         Worker w = worker;
-        if (w != null && texture != null && w.posUs > 0) { resumeUs = w.posUs; resumeFile = file; }
+        if (w != null && w.posUs > 0) { resumeUs = w.posUs; resumeFile = file; }
         stop();
     }
 
@@ -297,7 +334,10 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
 
     private boolean changeHeld() { return android.os.SystemClock.uptimeMillis() < holdUntil; }
 
-    public void stop() {        dropGhost();
+    public void stop() {
+        dissolving = null;
+        if (cover != null) cover.animate().cancel();
+        dropGhost();
         wantPlay = false;
         removeCallbacks(retry);
         killWorker();
@@ -322,9 +362,10 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
             SurfaceTexture st = texture.getSurfaceTexture();
             if (st == null) return;
             worker = new Worker(file, new Surface(st), true);
-            if (resumeUs > 0 && file.equals(resumeFile)) worker.skipUs = resumeUs;
         }
+        if (resumeUs > 0 && file.equals(resumeFile)) worker.skipUs = resumeUs;
         resumeUs = -1;
+        if (holdFirst) { holdFirst = false; worker.holdMs = DIRECT_LAG_MS + 250; }
         worker.start();
         AerialCatalog.Playlist pl = list;
         if (pl != null) pl.prefetch();          // следующий ролик скачивается, пока идёт этот
@@ -406,6 +447,7 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
         if (surface == null || holder != surface.getHolder()) return;
         surfaceReady = false;
         killWorker();
+        resumeUs = -1;      // последнего кадра на новой поверхности не будет — начинаем с начала, с кадром-заглушкой
         showCover();        // при следующем появлении поверхности кадр уже на месте
     }
 
@@ -425,6 +467,7 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
         volatile int frames;        // сколько кадров показано
         volatile long posUs;        // место последнего показанного кадра в файле
         long skipUs;                // кадры раньше этого места декодируются, но не показываются
+        long holdMs;                // сколько постоять на первом кадре (смена ролика при прямом выводе)
         private final File f;
         private final Surface target;
         private final boolean own;          // поверхность создана нами и нами же освобождается
@@ -526,6 +569,10 @@ public class VideoBg extends FrameLayout implements TextureView.SurfaceTextureLi
                         frames++;
                         if (loopFade) { loopFade = false; post(new Runnable() { @Override public void run() { if (worker == Worker.this) loopFaded(); } }); }                        // у прямого вывода нет уведомления о показанном кадре
                         if (!own && frames == 1) post(new Runnable() { @Override public void run() { if (worker == Worker.this) shown(); } });
+                        if (holdMs > 0 && frames == 1) {
+                            try { Thread.sleep(holdMs); } catch (InterruptedException e) { if (!running) break; }
+                            baseNs = -1;
+                        }
                         lastOut = System.nanoTime();
                         if (cutUs > 0) {        // интервал вышел раньше конца файла; пока следующий не скачан, играем дальше
                             if (startUs < 0) startUs = info.presentationTimeUs;

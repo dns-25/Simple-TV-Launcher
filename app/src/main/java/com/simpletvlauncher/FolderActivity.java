@@ -174,6 +174,10 @@ public class FolderActivity extends ScreenActivity {
         glass = LiquidGlass.watch(getWindow());
         glass.hold(true);       // пока список грузится, выбран только заголовок: стекло появлялось на нём и перелетало на плитку
         open = this;
+        android.content.IntentFilter pf = new android.content.IntentFilter(Intent.ACTION_PACKAGE_REMOVED);
+        pf.addDataScheme("package");
+        registerReceiver(removed, pf);
+        listening = true;
         updateHint();
     }
 
@@ -186,8 +190,13 @@ public class FolderActivity extends ScreenActivity {
     }
 
 
+    private final android.content.BroadcastReceiver removed = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { if (Folders.deleting != null) reload(); }
+    };
+    private boolean listening;
+
     @Override protected void onDestroy() {
-        
+        if (listening) unregisterReceiver(removed);
         if (open == this) open = null;
         super.onDestroy();
     }
@@ -216,6 +225,7 @@ public class FolderActivity extends ScreenActivity {
 
     private void populate(String focusPkg) {
         if (all == null) return;
+        Folders.forgetDeleted(this, prefs);
         Folders.F f = Folders.byId(Folders.load(prefs), id);
         if (f == null) { finish(); return; }
         name = f.name;
@@ -385,25 +395,44 @@ public class FolderActivity extends ScreenActivity {
     }
 
     private void menu(final Tile t) {
-        String[] items = {L.t("Открыть"), L.t("Переместить"), L.t("Убрать из папки"), L.t("О приложении")};
+        String[] items = {L.t("Открыть"), L.t("Переместить"), L.t("Убрать из папки"), L.t("Скрыть"), L.t("Удалить"), L.t("О приложении")};
         GlassDialog d = GlassDialog.menu(this, t.item.label, items, pick -> {
             switch (pick) {
                 case 0: launch(t.item); break;
                 case 1: startMove(t); break;
                 case 2: {
-                    int i = tiles.indexOf(t);
+                    String next = neighbour(t);
                     Folders.remove(prefs, id, t.item.pkg);
-                    String next = tiles.size() > 1 ? tiles.get(Math.min(i + 1, tiles.size() - 1) == i ? i - 1 : Math.min(i + 1, tiles.size() - 1)).item.pkg : null;
                     populate(next);
                     break;
                 }
-                case 3:
+                case 3: {
+                    String next = neighbour(t);
+                    java.util.Set<String> hs = prefs.hidden();
+                    hs.add(t.item.pkg);
+                    prefs.setHidden(hs);
+                    Folders.F f = Folders.byId(Folders.load(prefs), id);
+                    if (f != null && f.apps.size() == 1) Folders.dissolve(prefs, id);      // в папке было только оно: папки больше нет
+                    populate(next);
+                    break;
+                }
+                case 4:
+                    Folders.deleting = t.item.pkg;
+                    UI.start(this, new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + t.item.pkg)));
+                    break;
+                case 5:
                     UI.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + t.item.pkg)));
                     break;
             }
         });
         if (prefs.showAppVersion()) try { d.setTitleNote(getPackageManager().getPackageInfo(t.item.pkg, 0).versionName); } catch (Exception ignored) {}
         d.show();
+    }
+
+    /** Плитка, на которую переходит выбор, когда эта уходит из папки: следующая, а у последней — предыдущая. */
+    private String neighbour(Tile t) {
+        int i = tiles.indexOf(t), n = tiles.size();
+        return n < 2 ? null : tiles.get(i + 1 < n ? i + 1 : i - 1).item.pkg;
     }
 
     private void startMove(Tile t) {

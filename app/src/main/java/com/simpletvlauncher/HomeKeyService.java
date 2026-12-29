@@ -40,6 +40,7 @@ public class HomeKeyService extends AccessibilityService {
     private boolean bootRun, polling;
     private boolean homeDone;       // текущее нажатие «Домой» уже отработано, пока клавиша опускалась
     private long pollStart;
+    private int shownPolls;     // сколько проверок подряд лаунчер уже на экране
     private SharedPreferences.OnSharedPreferenceChangeListener prefL;
     private BroadcastReceiver wakeRx;
 
@@ -71,7 +72,14 @@ public class HomeKeyService extends AccessibilityService {
             // лаунчер на экране — задача выполнена; то же, если уже открылось приложение автозапуска (иначе лаунчер перехватил бы экран у него)
             // после переключения на вход сверху окно телевизора с неизвестным заранее пакетом — его тоже не перекрываем
             if (Wake.inputOpened() || getPackageName().equals(fg) || (!auto.isEmpty() && auto.equals(fg))) { setPolling(false); return; }
-            openHome();
+            // лаунчер уже на экране: «Домой» не шлём (иначе выбранная плитка пульсирует), но ещё 3 с смотрим, не перекроет ли его вход ТВ.
+            // Одних событий окон мало: если стол открылся раньше службы, события о нём не будет
+            if (MainActivity.focused()) {
+                if (++shownPolls >= 6) { setPolling(false); return; }
+            } else {
+                shownPolls = 0;
+                openHome();
+            }
             h.postDelayed(this, POLL_MS);
         }
     };

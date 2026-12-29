@@ -41,6 +41,8 @@ final class Saver {
     private ImageView image;
     private Face face;
     private boolean appeared;
+    private boolean faded;  // прямой вывод: кадр-завеса проявился полностью
+    private long shownAt;   // прямой вывод: когда видео заставки показало первый кадр; 0 — ещё нет
     private int swallow;    // клавиша, убравшая заставку: её отпускание тоже никуда не идёт
     private final Runnable show = this::show;
     private final Runnable off = this::powerOff;
@@ -55,6 +57,7 @@ final class Saver {
         void covered();         // экран закрыт полностью: фоновое видео больше не нужно
         void restore();         // заставка уходит
         boolean blocked();      // сейчас показывать нельзя
+        void closeMenus();      // заставка вот-вот появится: открытые меню и окна закрываются
         void hold();            // заставке нужен декодер: фоновое видео замирает на кадре
     }
 
@@ -128,14 +131,17 @@ final class Saver {
         File f = Bg.saverFile(a, isVideo);
         if (view != null || !f.exists()) return;
         if (host.blocked()) { h.postDelayed(show, 5000); return; }
+        host.closeMenus();
         appeared = false;
+        faded = false;
+        shownAt = 0;
         view = new FrameLayout(a);
         view.setBackgroundColor(0xFF000000);
         final boolean direct = isVideo && p.videoDirect();
         view.setAlpha(direct ? 0f : 0.004f);          // при нуле видео не отрисовывается и первый кадр не приходит
         if (direct) {
-            // прямой вывод не умеет проявляться вместе со всей заставкой: сначала плавно проявляется первый кадр ролика,
-            // а уже под ним запускается видео
+            // прямой вывод не умеет проявляться вместе со всей заставкой: плавно проявляется первый кадр ролика,
+            // а под ним тем временем уже запускается видео
             view.addView(veil = new ImageView(a));
             veil.setScaleType(ImageView.ScaleType.CENTER_CROP);
         } else if (isVideo) {
@@ -160,31 +166,44 @@ final class Saver {
         view.addView(face = new Face(a, p), new FrameLayout.LayoutParams(-1, -1));
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
         if (direct) {
-            host.hold();
+            startDirect(f);
             final FrameLayout v = view;
             new Thread(() -> {
                 final Bitmap first = VideoBg.poster(f);
                 h.post(() -> {
                     if (view != v) return;
                     veil.setImageBitmap(first);
-                    v.animate().alpha(1f).setDuration(first == null ? FADE_OUT : FADE_IN).withEndAction(() -> { if (view == v) startDirect(f); });
+                    v.animate().alpha(1f).setDuration(first == null ? FADE_OUT : FADE_IN).withEndAction(() -> {
+                        if (view != v) return;
+                        covering = v;
+                        faded = true;
+                        if (video != null) video.setTranslationX(0);       // под непрозрачной завесой
+                        root.invalidate();
+                        if (shownAt > 0) appear();
+                    });
                 });
             }).start();
         }
     }
 
-    /** Первый кадр уже на экране: под ним запускается видео прямого вывода, кадр растворится, когда оно пойдёт. */
+    /**
+     * Видео прямого вывода запускается сразу, под кадром-завесой: пока та проявляется, оно успевает дойти до экрана,
+     * и неподвижная картинка не висит лишнюю секунду.
+     */
     private void startDirect(File f) {
-        covering = view;
-        host.covered();             // сначала освобождаются поверхность и декодер фона
+        host.covered();             // сначала освобождается декодер фона
         video = new VideoBg(a);
+        video.overlay();
         video.setPlaylist(wp.videoQueue() ? new AerialCatalog.Playlist(a, true) : null);
-        video.firstFrame = () -> h.post(appear);
+        video.firstFrame = () -> h.post(() -> {
+            shownAt = android.os.SystemClock.uptimeMillis();
+            if (faded) appear();
+        });
+        video.setTranslationX(root.getWidth());      // пока завеса не проявилась, поверхность за краем: она видна сквозь любую прозрачность
         view.addView(video, 0);
         video.setSource(f);
         video.play();
         h.postDelayed(appear, GIVE_UP_MS);
-        root.invalidate();
     }
 
     private void appear() {
@@ -195,7 +214,8 @@ final class Saver {
         h.removeCallbacks(freeDecoder);
         host.starting();
         if (veil != null) {                 // прямой вывод: растворяется только завеса
-            veil.animate().alpha(0f).setStartDelay(VideoBg.DIRECT_LAG_MS).setDuration(200);
+            long ran = shownAt == 0 ? 0 : android.os.SystemClock.uptimeMillis() - shownAt;     // сколько видео уже идёт под завесой
+            veil.animate().alpha(0f).setStartDelay(Math.max(0, VideoBg.DIRECT_LAG_MS - ran)).setDuration(200);
         } else v.animate().alpha(1f).setDuration(FADE_IN).withEndAction(() -> {
             if (view != v) return;
             covering = v;
