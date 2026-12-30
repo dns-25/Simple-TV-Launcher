@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** Приложения для очистки ОЗУ: сам лаунчер память не чистит, кнопка с ракетой открывает выбранное пользователем приложение. */
+/** Чем чистить ОЗУ по кнопке с ракетой: встроенной очисткой (AdbClean) или выбранным пользователем приложением. */
 final class RamApps {
     private RamApps() {}
 
@@ -62,6 +62,12 @@ final class RamApps {
         for (AppRepo.AppItem s : screens(c)) {      // у приложения есть такой экран: в списке он вместо самого приложения
             int i = find(res, s.pkg);
             if (i < 0) res.add(s); else res.set(i, s);
+        }
+        if (AdbClean.available()) {                  // встроенная очистка — первой в списке
+            AppRepo.AppItem own = new AppRepo.AppItem();
+            own.pkg = AdbClean.ID;
+            own.label = own.original = L.t("Встроенная очистка (через ADB)");
+            res.add(0, own);
         }
         return res;
     }

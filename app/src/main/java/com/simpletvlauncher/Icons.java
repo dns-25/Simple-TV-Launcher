@@ -440,7 +440,7 @@ public final class Icons {
             case RAM: {
                 // ракета (кнопка приложения очистки ОЗУ)
                 if (ramBmp == null) break;
-                float h2 = r * 2f;
+                float h2 = r * 1.74f;      // чуть меньше: с краю капсулы вокруг ракеты остаётся воздух без сдвигов
                 p.setStyle(Paint.Style.FILL);
                 p.setFilterBitmap(true);
                 p.setColorFilter(new android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN));

@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="276dp" android:height="276dp" android:viewportWidth="276" android:viewportHeight="276">
-    <group android:translateX="10" android:translateY="10">
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M247,6 C180,8 130,40 98,72 L70,128 L127,186 C138,181 155,172 168,158 C220,115 252,60 247,6 Z" />
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M175,30 L230,80" />
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M90,100 L155,165" />
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M183.5,90 A17.5,17.5 0 1 1 148.5,90 A17.5,17.5 0 1 1 183.5,90 Z" />
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M97,75 L64,78 L10,122 L66,129" />
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M181,158 L180,190 L131,246 L123,196 L127,188" />
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M80,157 C62,160 50,178 39,216 C66,208 90,200 96,180 C99,170 94,160 80,157 Z" />
+    android:width="960dp" android:height="960dp" android:viewportWidth="960" android:viewportHeight="960">
+    <!-- ракета нарисована стоймя, повёрнута на 45° и едва приплюснута по высоте -->
+    <group android:pivotX="480" android:pivotY="480" android:scaleY="0.96">
+        <group android:pivotX="480" android:pivotY="480" android:rotation="45" android:scaleX="1.18" android:scaleY="1.18" android:translateX="50" android:translateY="-50">
+            <!-- корпус с иллюминатором: круг обходится в обратную сторону и поэтому остаётся дыркой (fillType есть только с Android 7) -->
+            <path android:fillColor="#FFFFFFFF" android:pathData="M480,30 C555,30 650,230 650,415 C650,540 625,630 592,690 Q572,725 535,725 L425,725 Q388,725 368,690 C335,630 310,540 310,415 C310,230 405,30 480,30 Z M556,350 A76,76 0 1 0 404,350 A76,76 0 1 0 556,350 Z" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M284,475 C212,522 172,620 182,720 Q188,770 232,745 C262,724 302,712 350,712 C310,645 288,560 284,475 Z" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M676,475 C748,522 788,620 778,720 Q772,770 728,745 C698,724 658,712 610,712 C650,645 672,560 676,475 Z" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M480,765 C530,765 556,798 548,842 C540,888 510,925 480,955 C450,925 420,888 412,842 C404,798 430,765 480,765 Z" />
+        </group>
     </group>
 </vector>

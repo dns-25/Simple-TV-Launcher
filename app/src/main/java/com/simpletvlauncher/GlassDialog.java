@@ -908,6 +908,31 @@ public class GlassDialog extends Dialog {
         return ref[0];
     }
 
+    /** Крутящийся кружок под текстом окна info: идёт долгая работа. Перерисовывается только он сам и только пока виден. */
+    GlassDialog busy() {
+        final float s = UI.scale(getContext());
+        View spin = new View(getContext()) {
+            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.RectF ring = new android.graphics.RectF();
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                float w = 7 * s, r = getHeight() / 2f - w, cx = getWidth() / 2f, cy = getHeight() / 2f;
+                ring.set(cx - r, cy - r, cx + r, cy + r);
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setStrokeWidth(w);
+                p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                p.setColor(0x33FFFFFF);
+                c.drawOval(ring, p);
+                p.setColor(0xFFFFFFFF);
+                c.drawArc(ring, (android.os.SystemClock.uptimeMillis() % 1000) * 0.36f, 100, false, p);
+                postInvalidateOnAnimation();
+            }
+        };
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(90 * s));
+        lp.topMargin = Math.round(22 * s);
+        list.addView(spin, 1, lp);      // между текстом и кнопками
+        return this;
+    }
+
     /** Пояснение с картинкой слева и кнопкой под текстом. */
     static GlassDialog picture(Context c, String title, String text, android.graphics.drawable.Drawable picture, String button) {
         final float s = UI.scale(c);

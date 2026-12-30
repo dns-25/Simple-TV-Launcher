@@ -1595,7 +1595,9 @@ public class MainActivity extends Activity {
         if (a == btnStar || b == btnStar) return Math.max(23 * s, 45 * s - Math.min(wa, wb) / 2);
         if (a == btnVpn && b == btnBluetooth || a == btnBluetooth && b == btnVpn) return 27 * s;
         if (a == btnSearch && b == btnVpn || a == btnVpn && b == btnSearch) return 26 * s;
-        if (a == btnRam && b == btnVpn || a == btnVpn && b == btnRam) return 26 * s;      // ракета наискось: рядом с ключом вокруг неё и так просторно
+        if (a == btnVpn && b == btnRam) return 31 * s;      // ключ слева от ракеты: корпус ракеты смотрит на него, просвет чуть больше
+        if (a == btnRam && b == btnVpn) return 26 * s;      // ракета наискось: рядом с ключом вокруг неё и так просторно
+        if (a == btnRam && b == btnBluetooth) return 27 * s;
         return 33 * s;
     }
 
@@ -1736,7 +1738,50 @@ public class MainActivity extends Activity {
         return s != null ? s : appByPkg(prefs.ramPkg());
     }
 
+    private boolean cleaning;
+
+    /** Приписка к паре «было → стало» свободного места. Если его стало меньше (система успела что-то поднять заново), так и пишем. */
+    private static String change(long before, long after) {
+        return " (" + L.t(after >= before ? "очищено" : "меньше на") + " " + Math.abs(after - before) + " " + L.t("МБ") + ")";
+    }
+
+    private void cleanRam() {
+        if (cleaning || kidBlocked()) return;
+        cleaning = true;
+        String text = L.t("Остановка фоновых процессов и очистка кэша…");
+        if (!new java.io.File(getFilesDir(), "adbkey").exists())
+            text += "\n\n" + L.t("Если появится запрос «Разрешить отладку?», отметьте «Всегда разрешать» и нажмите «ОК».");
+        final GlassDialog wait = GlassDialog.info(this, L.t("Очистка памяти"), text, new String[]{L.t("Скрыть")}, i -> {}).busy();
+        showOver(wait, null);
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            AdbClean.Result done = null;
+            try { done = AdbClean.run(app); } catch (Exception e) { android.util.Log.w("AdbClean", e); }
+            final AdbClean.Result r = done;
+            h.post(() -> {
+                cleaning = false;
+                if (isFinishing() || isDestroyed()) return;
+                long freed = r == null ? 0 : Math.max(0, r.ramAfter - r.ramBefore);
+                if (!wait.isShowing()) {        // окно убрали кнопкой «Скрыть» или «Назад» — второе не открываем, хватит краткого тоста
+                    android.widget.Toast.makeText(app, r == null ? L.t("Не удалось очистить память")
+                            : L.t("Закрыто процессов") + ": " + r.count + ", " + L.t("очищено памяти") + ": " + freed + " " + L.t("МБ"),
+                            android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                wait.dismiss();
+                String msg = r == null
+                        ? L.t("Включите отладку по сети (ADB, порт 5555) в настройках разработчика и разрешите отладку в появившемся окне.")
+                        : L.t("Закрыто процессов") + ": " + r.count
+                        + "\n" + L.t("Свободно ОЗУ") + ": " + r.ramBefore + " → " + r.ramAfter + " " + L.t("МБ") + change(r.ramBefore, r.ramAfter)
+                        + "\n" + L.t("Свободно на диске") + ": " + r.diskBefore + " → " + r.diskAfter + " " + L.t("МБ") + change(r.diskBefore, r.diskAfter);
+                if (dialog != null && dialog.isShowing()) dialog.dismiss();
+                showOver(GlassDialog.info(this, L.t(r == null ? "Не удалось очистить память" : "Очистка выполнена"), msg, new String[]{"OK"}, i -> {}), null);
+            });
+        }, "adb-clean").start();
+    }
+
     private void openRam() {
+        if (AdbClean.ID.equals(prefs.ramPkg())) { cleanRam(); return; }
         AppRepo.AppItem a = ramItem();
         if (a != null) { launch(a); return; }
         if (kidBlocked()) return;

@@ -884,6 +884,7 @@ public class SettingsActivity extends ScreenActivity {
     private String ramLabel() {
         String p = prefs.ramPkg();
         if (p.isEmpty()) return L.t("не задано");
+        if (AdbClean.ID.equals(p)) return L.t("Встроенная очистка (через ADB)");
         AppRepo.AppItem screen = RamApps.screen(this, p);
         if (screen != null) return screen.label;
         try { return AppRepo.name(this, p); }
